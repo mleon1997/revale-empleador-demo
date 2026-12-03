@@ -4,7 +4,7 @@ import { getEmployerPrincipal } from '../lib/revale-auth.js';
 import { ensureFundingTreasurySchema } from '../lib/revale-admin-funding.js';
 import { ensureOnboardingSchema, previewEmployees, importEmployees, issueEmployeeInvite } from '../lib/revale-onboarding.js';
 import { ensureEmployerGovernanceSchema, team, inviteTeamMember, updateTeamMember, approvalPolicy, updateApprovalPolicy, approvalInbox, approvalDetail, approvalSummary, decideFunding } from '../lib/revale-employer-governance.js';
-import { overview, programs, employees, funding, fundingDetail, report, requestFunding, updateEnrollment,
+import { overview, programs, employees, funding, fundingDetail, report, requestFunding, removeEmployee, updateEnrollment,
   updateProgram, saveRules, upsertRule, merchantPresentation, capabilities, problem } from '../lib/revale-employer.js';
 
 function json(res,status,body){return res.status(status).setHeader('Content-Type','application/json; charset=utf-8').setHeader('Cache-Control','private, no-store').json(body);}
@@ -52,6 +52,7 @@ export function createEmployerHandler({database=getSql,authenticate=getEmployerP
         if(action==='import-employees'){requireCapability('manageEmployees');return json(res,200,{ok:true,...await importEmployees(sql,principal,req.body||{})});}
         if(action==='invite-employee'){requireCapability('manageEmployees');return json(res,200,{ok:true,...await issueEmployeeInvite(sql,principal,req.body||{})});}
         if(action==='request-funding'){requireCapability('requestFunding');return json(res,200,{ok:true,...await requestFunding(sql,principal,req.body||{})});}
+        if(action==='remove-employee'){requireCapability('manageEmployees');return json(res,200,{ok:true,...await removeEmployee(sql,principal,req.body||{})});}
         if(action==='update-enrollment'){requireCapability('manageEmployees');return json(res,200,{ok:true,enrollment:await updateEnrollment(sql,principal,req.body||{})});}
         if(action==='update-program'){requireCapability('manageBenefits');return json(res,200,{ok:true,program:await updateProgram(sql,principal,req.body||{})});}
         if(action==='upsert-rule'){requireCapability('manageBenefits');return json(res,200,{ok:true,rule:await upsertRule(sql,principal,req.body||{})});}
