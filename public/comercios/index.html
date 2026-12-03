@@ -953,6 +953,16 @@ body.role-admin .operations-grid{display:none!important}
 
 
 .bank-account-details{display:grid;gap:10px;margin-top:18px;padding:14px;border-radius:15px;background:#f7faf8;border:1px solid #e8eeea}.bank-account-details>div{display:flex;align-items:center;justify-content:space-between;gap:14px}.bank-account-details span{font-size:8px;color:#829089}.bank-account-details b{font-size:9px;color:var(--navy);text-align:right}
+.billing-dialog{width:min(440px,calc(100% - 32px));max-height:90dvh;margin:auto;padding:24px;border:0;border-radius:22px;color:var(--navy);background:white;box-shadow:0 20px 70px #162d2940}
+.billing-dialog::backdrop{background:#142a24a6}
+.billing-dialog h2{font-size:24px;line-height:1.2;margin:12px 0 8px}
+.billing-dialog p{font-size:14px;line-height:1.5;margin:8px 0 16px}
+.billing-dialog dl{background:#f3f7f3;border-radius:14px;padding:16px;margin:16px 0}
+.billing-dialog dt{font-size:12px;margin-bottom:3px}
+.billing-dialog dd{font-size:17px;font-weight:700;overflow-wrap:anywhere;margin:0}
+.billing-dialog dt:not(:first-child){margin-top:12px}
+.billing-dialog .modal-actions{flex-wrap:wrap}
+.billing-dialog [hidden]{display:none}
 </style>
 </head>
 <body>
@@ -1240,7 +1250,7 @@ body.role-admin .operations-grid{display:none!important}
         <div>
           <div class="head-meta"><span class="merchant-name-text">El Hornero</span><i></i><span class="merchant-location-text">Cumbayá</span></div>
           <h1>Transacción aprobada</h1>
-          <p>La operación quedó registrada.</p>
+          <p>Emite la factura de este consumo a nombre del usuario de ReVale.</p>
         </div>
         <button class="btn btn-primary" onclick="newSale()">+ Nueva venta</button>
       </div>
@@ -1259,7 +1269,7 @@ body.role-admin .operations-grid{display:none!important}
           <div class="detail-row"><span>Sucursal</span><b class="merchant-location-text">Cumbayá</b></div>
           <div class="detail-row"><span>Terminal</span><b>Caja 01</b></div>
           <div class="detail-row"><span>Estado</span><span class="status ok">Aprobada</span></div>
-          <div class="receipt-actions"><button class="btn btn-secondary" onclick="showTransactions()">Movimientos</button><button class="btn btn-primary" onclick="newSale()">Nuevo cobro</button></div>
+          <div class="receipt-actions"><button class="btn btn-secondary" onclick="showInvoiceRecipient(state.tx)">Datos para la factura</button><button class="btn btn-secondary" onclick="showTransactions()">Movimientos</button><button class="btn btn-primary" onclick="newSale()">Nuevo cobro</button></div>
         </section>
       </div>
     </div>
@@ -1516,6 +1526,21 @@ body.role-admin .operations-grid{display:none!important}
 </section>
 
 <div id="modalRoot"></div>
+<dialog id="billingDialog" class="billing-dialog" aria-labelledby="billingTitle" aria-describedby="billingInstruction">
+  <span id="billingSale" class="status ok">Pago aprobado</span>
+  <h2 id="billingTitle" tabindex="-1" autofocus>Factura a nombre del usuario de ReVale</h2>
+  <p id="billingInstruction">Selecciona al cliente en tu sistema de facturación y emite la factura con su nombre y cédula. Evita la opción «Consumidor final».</p>
+  <dl id="billingFields" hidden>
+    <dt>Nombre para la factura</dt><dd id="billingName"></dd>
+    <dt>Cédula</dt><dd id="billingId" class="mono"></dd>
+  </dl>
+  <p id="billingStatus" role="status"></p>
+  <div class="modal-actions">
+    <button type="button" id="billingCopy" class="btn btn-secondary" hidden>Copiar cédula</button>
+    <button type="button" id="billingRetry" class="btn btn-secondary" hidden>Reintentar</button>
+    <button type="button" class="btn btn-primary" onclick="q('billingDialog').close()">Entendido</button>
+  </div>
+</dialog>
 
 <script>
 var state={amount:0,reference:"",tx:"",token:"",expiresAt:0,poll:null,timer:null,idempotencyKey:null,transactions:[],settlements:[],role:"admin",userName:"Gerencia",merchant:null,location:null,merchantTerms:{discountRate:.025,taxRate:.15,settlementFrequency:"weekly",settlementWeekday:1}};
@@ -1558,7 +1583,8 @@ function hideScreens(){["homeScreen","chargeScreen","approvedScreen","transactio
 function nav(which){["navHome","navMov","navSettlement","navBranch","navUsers"].forEach(function(x){if(q(x))q(x).classList.remove("active")});if(which&&q(which))q(which).classList.add("active")}
 async function enterDemo(){q("login").classList.add("hidden");q("merchantApp").classList.remove("hidden");applyRole();await showHome()}
 async function logoutDemo(){
-  clearInterval(state.poll);clearInterval(state.timer);
+  clearInterval(state.poll);state.poll=null;clearInterval(state.timer);state.tx="";state.token="";
+  if(q("billingDialog").open)q("billingDialog").close();
   try{await fetch("/api/auth?action=logout",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"})}catch(e){}
   q("merchantApp").classList.add("hidden");q("login").classList.remove("hidden");
   q("loginEmail").value="";q("loginPassword").value="";q("loginButton").disabled=false;q("loginButton").textContent="Ingresar";
@@ -1787,26 +1813,91 @@ function startTimer(){
   tick();state.timer=setInterval(tick,1000)
 }
 function startPoll(){
-  clearInterval(state.poll);var misses=0;
-  state.poll=setInterval(async function(){
+  clearInterval(state.poll);var misses=0, pending=false;
+  var tx=state.tx, token=state.token;
+  var poll=setInterval(async function(){
+    if(pending)return;
+    pending=true;
     try{
-      var r=await fetch("/api/revale-demo?action=status&tx="+encodeURIComponent(state.tx)+"&token="+encodeURIComponent(state.token),{cache:"no-store"});
-      var d=await r.json();if(!r.ok)throw new Error();
+      var r=await fetch("/api/revale-demo?action=status&tx="+encodeURIComponent(tx)+"&token="+encodeURIComponent(token),{cache:"no-store"});
+      var d=await r.json();
+      if(state.poll!==poll || state.tx!==tx)return;
+      if(!r.ok || d.tx!==tx)throw new Error();
       misses=0;q("connText").textContent="Conexión activa con ReVale";
-      if(d.status==="approved"){approve()}
+      if(d.status==="approved"){approve(d)}
       if(d.status==="expired"){clearInterval(state.poll);q("waitingText").textContent="QR expirado";q("statusTitle").textContent="Transacción expirada"}
     }catch(e){
+      if(state.poll!==poll || state.tx!==tx)return;
       misses++;
       if(misses>2){q("connText").textContent="Reconectando…";q("statusText").textContent="La red está intermitente. ReVale seguirá intentando automáticamente."}
-    }
-  },1000)
+    }finally{pending=false;}
+  },1000);
+  state.poll=poll;
 }
-async function approve(){
+async function approve(charge){
   clearInterval(state.poll);clearInterval(state.timer);
-  hideScreens();q("approvedScreen").classList.remove("hidden");q("topTitle").textContent="Cobro aprobado · Cumbayá";
-  q("approvedAmount").textContent=money(state.amount);q("approvedRef").textContent=state.tx+(state.reference?" · "+state.reference:"");
+  hideScreens();q("approvedScreen").classList.remove("hidden");q("topTitle").textContent="Cobro aprobado · "+locationName();
+  q("approvedAmount").textContent=money(charge.amount);q("approvedRef").textContent=charge.tx+(charge.reference?" · "+charge.reference:"");
+  showInvoiceRecipient(charge.tx);
   await loadTransactions()
 }
+var billingRequest = null;
+function clearBillingFields(){
+  q("billingFields").hidden=true;
+  q("billingName").textContent="";
+  q("billingId").textContent="";
+  q("billingCopy").hidden=true;
+  q("billingRetry").hidden=true;
+  q("billingStatus").textContent="";
+}
+async function showInvoiceRecipient(tx){
+  if(!tx)return;
+  var dialog=q("billingDialog");
+  if(billingRequest)billingRequest.abort();
+  var request=new AbortController();
+  billingRequest=request;
+  dialog.dataset.tx=tx;
+  q("billingSale").textContent="Pago aprobado · "+tx;
+  clearBillingFields();
+  q("billingStatus").textContent="Consultando los datos del usuario…";
+  if(!dialog.open)dialog.showModal();
+  try{
+    var response=await fetch("/api/revale-demo?action=invoice-recipient&tx="+encodeURIComponent(tx),
+      {cache:"no-store",signal:request.signal});
+    var data=await response.json();
+    if(request!==billingRequest || !dialog.open)return;
+    if(!response.ok){
+      if(response.status===404){q("billingSale").textContent="Cobro "+tx;q("billingStatus").textContent="Revisa el estado del cobro en Movimientos antes de facturar.";return;}
+      throw new Error("No se pudieron consultar los datos.");
+    }
+    q("billingName").textContent=data.fullName || "Verifica el nombre completo con el cliente";
+    q("billingId").textContent=data.cedula || "Solicita la cédula al cliente";
+    q("billingFields").hidden=false;
+    q("billingCopy").hidden=!data.cedula;
+    q("billingStatus").textContent=data.fullName && data.cedula ? "" : "Completa los datos con el documento del cliente antes de emitir la factura.";
+  }catch(error){
+    if(request!==billingRequest || !dialog.open)return;
+    q("billingStatus").textContent="No se pudieron cargar los datos. Reintenta antes de emitir la factura.";
+    q("billingRetry").hidden=false;
+  }
+}
+q("billingDialog").addEventListener("close",function(){
+  if(this.open)return;
+  if(billingRequest)billingRequest.abort();
+  billingRequest=null;
+  delete this.dataset.tx;
+  clearBillingFields();
+});
+q("billingRetry").onclick=function(){showInvoiceRecipient(q("billingDialog").dataset.tx);};
+q("billingCopy").onclick=async function(){
+  var request=billingRequest;
+  try{
+    await navigator.clipboard.writeText(q("billingId").textContent);
+    if(request===billingRequest)q("billingStatus").textContent="Cédula copiada.";
+  }catch(error){
+    if(request===billingRequest)q("billingStatus").textContent="Selecciona el número de cédula y cópialo.";
+  }
+};
 function cancelCharge(){clearInterval(state.poll);clearInterval(state.timer);newSale()}
 async function newSale(){state.amount=0;state.reference="";state.tx="";state.token="";state.idempotencyKey=null;q("amountInput").value="";q("refInput").value="";q("chargeBtn").disabled=true;await showHome()}
 
@@ -1906,6 +1997,13 @@ function openTransactionDetail(tx){
   var t=state.transactions.find(function(x){return x.tx===tx});if(!t)return;
   var s=displayStatus(t),canReverse=(state.role==="supervisor"||state.role==="admin")&&t.status==="approved";
   q("modalRoot").innerHTML="<div class='modal-bg' onclick='if(event.target===this)closeModal()'><div class='modal'><span class='eyebrow'>Detalle de movimiento</span><h3>"+safeText(t.tx)+"</h3><div class='receipt'><div class='rr'><span>Estado</span><b><span class='status "+s.cls+"'>"+s.text+"</span></b></div><div class='rr'><span>Monto</span><b>"+money(t.amount)+"</b></div><div class='rr'><span>Sucursal</span><b>"+safeText(t.locationName||"—")+"</b></div><div class='rr'><span>Referencia</span><b>"+safeText(t.reference||"—")+"</b></div><div class='rr'><span>Creada</span><b>"+fullDateTime(t.createdAt)+"</b></div><div class='rr'><span>Aprobada</span><b>"+fullDateTime(t.approvedAt)+"</b></div>"+(t.reversedAt?"<div class='rr'><span>Reversada</span><b>"+fullDateTime(t.reversedAt)+"</b></div>":"")+"</div><div class='modal-actions'><button class='btn btn-secondary' onclick='closeModal()'>Cerrar</button>"+(canReverse?"<button class='btn btn-primary' onclick='closeModal();openReverseModal(\""+t.tx+"\","+t.amount+")'>Anular movimiento</button>":"")+"</div></div></div>"
+  if(t.status==="approved" && (state.role==="cashier" || state.role==="supervisor")){
+    var billingButton=document.createElement("button");
+    billingButton.className="btn btn-secondary";
+    billingButton.textContent="Datos para la factura";
+    billingButton.onclick=function(){showInvoiceRecipient(t.tx);};
+    q("modalRoot").querySelector(".modal-actions").prepend(billingButton);
+  }
 }
 function startOfSettlementWeek(now){
   var d=new Date(now||Date.now()),day=d.getDay(),diff=(day===0?-6:1-day);

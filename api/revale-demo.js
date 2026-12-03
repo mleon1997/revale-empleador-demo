@@ -276,7 +276,7 @@ return async function handler(req, res, transaction) {
       "merchant-users","invite-user","update-user",
       "bank-account","request-bank-account","merchant-terms","merchant-settlements","settlement-detail","report-withholding",
       "reversal-requests","request-reversal","resolve-reversal",
-      "transactions","reverse","invoice-match","create","status"
+      "transactions","reverse","invoice-match","create","status","invoice-recipient"
     ]);
     let principal = null;
     if (protectedActions.has(action)) {
@@ -937,6 +937,27 @@ return async function handler(req, res, transaction) {
         message: "RVL-000",
         tx: result.tx,
         invoiceStatus: result.status
+      });
+    }
+
+    if (req.method === "GET" && action === "invoice-recipient") {
+      if (!requireRoles(["cashier", "supervisor"])) return;
+      const [recipient] = await sql.query(
+        `SELECT p.first_name, p.last_name, p.person_identification
+         FROM revale.transactions tr
+         LEFT JOIN revale.persons p ON p.id = tr.person_id
+         WHERE tr.id = $1 AND tr.merchant_id = $2 AND tr.location_id = $3
+           AND tr.status = 'approved'`,
+        [String(req.query?.tx || ""), principal.merchantId, principal.locationId || null]
+      );
+      if (!recipient) return json(res, 404, {ok:false, error:"Este cobro no está disponible para facturación."});
+      const firstName = recipient.first_name?.trim();
+      const lastName = recipient.last_name?.trim();
+      const identification = recipient.person_identification?.trim() || "";
+      return json(res, 200, {
+        ok: true,
+        fullName: firstName && lastName ? firstName + " " + lastName : null,
+        cedula: /^\d{10}$/.test(identification) ? identification : null
       });
     }
 
