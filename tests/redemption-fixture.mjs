@@ -1,3 +1,4 @@
+import {readFile} from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
 import pg from 'pg';
 import {transactionSql} from '../lib/revale-financial-transaction.js';
@@ -58,16 +59,20 @@ export async function redemptionFixture() {
     INSERT INTO revale.merchants(id,name) VALUES ('m1','Test merchant'),('m2','Other merchant');
     INSERT INTO revale.merchant_locations(id,merchant_id,name) VALUES ('l1','m1','Branch 1'),('l2','m1','Branch 2'),('l3','m2','Other branch');
   `);
+  await exec(await readFile(new URL('../db/migrations/20261203_employee_billing_profile.sql',import.meta.url),'utf8'));
   const principal={personId:'p1',benefit:{account_id:'a1',card_number:'c1',program_id:'b1',employer_id:'e1',balance:100}};
   const merchant={merchantId:'m1',locationId:'l1',role:'supervisor',displayName:'Test supervisor'};
   async function reset(){await exec(`TRUNCATE revale.transactions,revale.ledger_entries,revale.transaction_events,revale.accounting_events,revale.benefit_rules,revale.settlement_items,revale.settlements,revale.invoices,revale.reversal_requests;
     UPDATE revale.benefit_accounts SET balance=100; UPDATE revale.employee_enrollments SET status='active';
-    UPDATE revale.persons SET active=true; UPDATE revale.merchants SET active=true;
+    UPDATE revale.persons SET active=true,first_name='Ana',last_name='Prueba',
+      person_identification=CASE id WHEN 'p1' THEN '0123456789' ELSE '0123456788' END,
+      email=id||'@example.test',mobile_phone='0990000000',billing_profile='{"address":"Calle de Prueba 12"}'; UPDATE revale.merchants SET active=true;
     UPDATE revale.merchant_locations SET active=true; UPDATE revale.benefit_programs SET active=true;
     UPDATE revale.employers SET active=true;`);}
   async function charge(id='T1',amount=10,location='l1'){
     await sql.query(`INSERT INTO revale.transactions(id,merchant_id,location_id,amount,public_token) SELECT $1,merchant_id,id,$2,'token-'||$1 FROM revale.merchant_locations WHERE id=$3`,[id,amount,location]);
     return {id,token:'token-'+id};
   }
+  await reset();
   return {sql,db,pool,exec,reset,charge,principal,merchant,native:!!pool,close:()=>pool?pool.end():db.close()};
 }

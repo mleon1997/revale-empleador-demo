@@ -2,6 +2,8 @@ import test,{after,beforeEach} from 'node:test';
 import assert from 'node:assert/strict';
 import {confirmCharge,reverseCharge,getCharge,transactionId,publicToken} from '../lib/revale-db.js';
 import {createRedemptionHandler} from '../api/revale-demo.js';
+import {createEmployeeHandler} from '../api/employee.js';
+import {billingFromPerson} from '../lib/revale-billing.js';
 import {redemptionFixture} from './redemption-fixture.mjs';
 
 const f=await redemptionFixture();
@@ -102,7 +104,8 @@ test('the cashier can retrieve invoice details only for an approved sale in thei
   assert.equal((await recipient(cashier)).code, 404);
   await f.sql.query("UPDATE revale.persons SET first_name='Ana María',last_name='Pérez Ruiz',person_identification='0123456789' WHERE id='p1'");
   await confirm('invoice-test');
-  const expected = {ok:true,fullName:'Ana María Pérez Ruiz',cedula:'0123456789'};
+  const expected = {ok:true,source:'transaction',fullName:'Ana María Pérez Ruiz',cedula:'0123456789',
+    email:'p1@example.test',phone:'0990000000',address:'Calle de Prueba 12'};
   for(const user of [cashier,f.merchant]){
     const res = await recipient(user);
     assert.equal(res.code,200);
@@ -115,7 +118,53 @@ test('the cashier can retrieve invoice details only for an approved sale in thei
     assert.equal(res.body.cedula,undefined);
   }
   await f.sql.query("UPDATE revale.persons SET last_name=NULL,person_identification='DOC-PRUEBA' WHERE id='p1'");
-  assert.deepEqual((await recipient(cashier)).body,{ok:true,fullName:null,cedula:null});
+  assert.deepEqual((await recipient(cashier)).body,expected);
+  assert.equal((await confirm('invoice-test')).code,'ok');
+  await f.sql.query("UPDATE revale.transactions SET invoice_recipient=NULL WHERE id='invoice-test'");
+  assert.deepEqual((await recipient(cashier)).body,{...expected,source:'profile',fullName:null,cedula:null});
   await reverseCharge(f.sql,'invoice-test','other','','Test',f.merchant);
   assert.equal((await recipient(cashier)).code,404);
+});
+
+test('the employee completes their own invoice details before a debit and can reuse them',async()=>{
+  const handler=createEmployeeHandler({database:()=>f.sql,employeeSession:()=>f.principal});
+  const host='mi.revale.app';
+  async function save(body,origin='https://'+host){
+    const res={status(value){this.code=value;return this;},setHeader(){return this;},json(data){this.body=data;}};
+    await handler({method:'POST',query:{action:'billing-profile'},body,headers:{host,origin}},res);
+    return res;
+  }
+  await f.sql.query("UPDATE revale.persons SET billing_profile=NULL,mobile_phone=NULL WHERE id='p1'");
+  await f.charge();
+  assert.equal((await confirm()).code,'billing_incomplete');
+  assert.equal(await balance('a1'),100);
+  assert.equal((await f.sql.query('SELECT COUNT(*)::int AS n FROM revale.ledger_entries'))[0].n,0);
+  const details={personId:'p2',fullName:'Otra Persona',cedula:'1234512345',email:'factura@example.test',
+    phone:'+593 99 111 2222',address:'Calle Quito 34'};
+  assert.equal((await save(details,'https://example.test')).code,403);
+  for(const [key,value] of [['address',' '],['email','bad'],['phone','123']]){
+    assert.equal((await save({...details,[key]:value})).code,422);
+  }
+  const result=await save(details);
+  assert.equal(result.code,200);
+  assert.deepEqual(result.body.billing.recipient,{fullName:'Ana Prueba',cedula:'0123456789',
+    email:details.email,phone:details.phone,address:details.address});
+  assert.deepEqual((await f.sql.query("SELECT billing_profile FROM revale.persons WHERE id='p2'"))[0].billing_profile,{address:'Calle de Prueba 12'});
+  assert.equal((await confirm()).code,'ok');
+  assert.equal((await save({...details,address:'Dirección nueva 45'})).code,200);
+  await f.charge('T2');
+  assert.equal((await confirm('T2')).code,'ok');
+  const rows=await f.sql.query('SELECT invoice_recipient FROM revale.transactions ORDER BY id');
+  assert.deepEqual(rows.map(r=>r.invoice_recipient.address),[details.address,'Dirección nueva 45']);
+  await f.sql.query("UPDATE revale.persons SET last_name=NULL,person_identification='DOC',billing_profile=NULL WHERE id='p1'");
+  assert.equal((await save({...details,cedula:'DOC'})).code,422);
+  assert.equal((await save({...details,fullName:' '})).code,422);
+  assert.equal((await save(details)).body.billing.recipient.cedula,details.cedula);
+});
+test('the shared demonstration profile uses example contact details',()=>{
+  const profile=billingFromPerson({id:'person_demo_andrea',email:'andrea.demo@revale.app',first_name:'Andrea',last_name:'Demo',
+    person_identification:'0123456789',billing_profile:{address:'ignored',email:'ignored@example.test'}});
+  assert.equal(profile.readOnly,true);
+  assert.equal(profile.complete,true);
+  assert.equal(profile.recipient.email,'andrea@example.com');
 });

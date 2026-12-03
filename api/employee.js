@@ -1,3 +1,5 @@
+import { getEmployeeBilling, saveEmployeeBilling } from "../lib/revale-billing.js";
+import { assertSameOrigin } from "../lib/revale-security.js";
 import { getSql } from "../lib/revale-db.js";
 import { getEmployeePrincipal } from "../lib/revale-auth.js";
 import { loadProgramRules } from "../lib/revale-benefits.js";
@@ -44,21 +46,27 @@ export function merchantAllowed(rules, merchantId, locationId) {
   });
 }
 
-export default async function handler(req, res) {
-  if (req.method !== "GET") return json(res, 405, { ok: false, error: "Método no permitido" });
+export function createEmployeeHandler({database=getSql, employeeSession=getEmployeePrincipal} = {}) {
+  return (req, res) => handleEmployee(req, res, database, employeeSession);
+}
+
+async function handleEmployee(req, res, database, employeeSession) {
   const action = String(req.query?.action || "dashboard");
-  if (!["dashboard", "activity"].includes(action)) return json(res, 400, { ok: false, error: "Acción no válida" });
+  if (!["dashboard", "activity", "billing-profile"].includes(action)) return json(res, 400, { ok: false, error: "Acción no válida" });
+  if (req.method !== (action === "billing-profile" ? "POST" : "GET")) return json(res, 405, {ok:false,error:"Método no permitido"});
   try {
-    const sql = await getSql();
-    const principal = await getEmployeePrincipal(sql, req);
+    assertSameOrigin(req);
+    const sql = await database();
+    const principal = await employeeSession(sql, req);
     if (!principal) return json(res, 401, { ok: false, error: "Inicia sesión para ver tus beneficios" });
+    if (action === "billing-profile") return json(res, 200, {ok:true,billing:await saveEmployeeBilling(sql, principal.personId, req.body)});
     if (action === "activity") {
       const offset = Math.min(10000, Math.max(0, Math.floor(Number(req.query?.offset) || 0)));
       return json(res, 200, { ok: true, activity: await activity(sql, principal, offset) });
     }
 
     const programId = principal.benefit?.program_id || null;
-    const [programRows, rules, locations, history, summaryRows] = await Promise.all([
+    const [programRows, rules, locations, history, billing, summaryRows] = await Promise.all([
       programId ? sql.query(
         `SELECT bp.name, bp.benefit_type, bp.currency,
            bp.allocation_amount::float8 AS allocation_amount, bp.allocation_frequency,
@@ -74,6 +82,7 @@ export default async function handler(req, res) {
          WHERE m.active=true AND ml.active=true ORDER BY m.name,ml.name`
       ) : [],
       activity(sql, principal),
+      getEmployeeBilling(sql, principal.personId),
       sql.query(
         `SELECT COALESCE(SUM(-le.amount) FILTER (WHERE le.entry_type='consumption'),0)::float8 AS spent,
            COALESCE(SUM(le.amount) FILTER (WHERE le.entry_type='reversal'),0)::float8 AS returned,
@@ -100,7 +109,7 @@ export default async function handler(req, res) {
     return json(res, 200, {
       ok: true,
       profile: { firstName: principal.firstName, lastName: principal.lastName, email: principal.email,
-        identification: principal.identification,
+        identification: principal.identification, billing,
         demo: isAndreaDemo(principal) },
       benefit: principal.benefit ? { ...programRows[0], balance: principal.benefit.balance,
         startsOn: principal.benefit.starts_on, endsOn: principal.benefit.ends_on,
@@ -112,7 +121,10 @@ export default async function handler(req, res) {
       updatedAt: new Date().toISOString()
     });
   } catch (error) {
-    console.error("ReVale employee portal error", error);
+    if ([403,422].includes(error.status)) return json(res,error.status,{ok:false,error:error.message});
+    console.error("ReVale employee portal error", error.code || error.name);
     return json(res, 500, { ok: false, error: "No pudimos cargar tus beneficios. Intenta nuevamente." });
   }
 }
+
+export default createEmployeeHandler();

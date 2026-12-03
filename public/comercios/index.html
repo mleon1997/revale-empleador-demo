@@ -1529,10 +1529,13 @@ body.role-admin .operations-grid{display:none!important}
 <dialog id="billingDialog" class="billing-dialog" aria-labelledby="billingTitle" aria-describedby="billingInstruction">
   <span id="billingSale" class="status ok">Pago aprobado</span>
   <h2 id="billingTitle" tabindex="-1" autofocus>Factura a nombre del usuario de ReVale</h2>
-  <p id="billingInstruction">Selecciona al cliente en tu sistema de facturación y emite la factura con su nombre y cédula. Evita la opción «Consumidor final».</p>
+  <p id="billingInstruction">Emite la factura a nombre de este usuario de ReVale. Usa su cédula y sus datos de contacto en tu sistema de facturación. Evita la opción «Consumidor final».</p>
   <dl id="billingFields" hidden>
     <dt>Nombre para la factura</dt><dd id="billingName"></dd>
     <dt>Cédula</dt><dd id="billingId" class="mono"></dd>
+    <dt>Dirección</dt><dd id="billingAddress"></dd>
+    <dt>Correo electrónico</dt><dd id="billingEmail"></dd>
+    <dt>Teléfono</dt><dd id="billingPhone"></dd>
   </dl>
   <p id="billingStatus" role="status"></p>
   <div class="modal-actions">
@@ -1844,8 +1847,7 @@ async function approve(charge){
 var billingRequest = null;
 function clearBillingFields(){
   q("billingFields").hidden=true;
-  q("billingName").textContent="";
-  q("billingId").textContent="";
+  for(const id of ["billingName","billingId","billingAddress","billingEmail","billingPhone"])q(id).textContent="";
   q("billingCopy").hidden=true;
   q("billingRetry").hidden=true;
   q("billingStatus").textContent="";
@@ -1872,9 +1874,12 @@ async function showInvoiceRecipient(tx){
     }
     q("billingName").textContent=data.fullName || "Verifica el nombre completo con el cliente";
     q("billingId").textContent=data.cedula || "Solicita la cédula al cliente";
+    q("billingAddress").textContent=data.address || "Solicita la dirección al cliente";
+    q("billingEmail").textContent=data.email || "Solicita el correo al cliente";
+    q("billingPhone").textContent=data.phone || "Solicita el teléfono al cliente";
     q("billingFields").hidden=false;
     q("billingCopy").hidden=!data.cedula;
-    q("billingStatus").textContent=data.fullName && data.cedula ? "" : "Completa los datos con el documento del cliente antes de emitir la factura.";
+    q("billingStatus").textContent=data.source==="profile" ? "Consumo anterior. Se muestran los datos disponibles actualmente en el perfil." : "";
   }catch(error){
     if(request!==billingRequest || !dialog.open)return;
     q("billingStatus").textContent="No se pudieron cargar los datos. Reintenta antes de emitir la factura.";

@@ -1,3 +1,4 @@
+import { billingFromPerson } from "../lib/revale-billing.js";
 import { assertSameOrigin } from '../lib/revale-security.js';
 import { financialResponse } from '../lib/revale-financial-transaction.js';
 import {
@@ -943,7 +944,7 @@ return async function handler(req, res, transaction) {
     if (req.method === "GET" && action === "invoice-recipient") {
       if (!requireRoles(["cashier", "supervisor"])) return;
       const [recipient] = await sql.query(
-        `SELECT p.first_name, p.last_name, p.person_identification
+        `SELECT tr.invoice_recipient, p.id, p.first_name, p.last_name, p.person_identification, p.billing_profile, p.email, p.mobile_phone
          FROM revale.transactions tr
          LEFT JOIN revale.persons p ON p.id = tr.person_id
          WHERE tr.id = $1 AND tr.merchant_id = $2 AND tr.location_id = $3
@@ -951,14 +952,8 @@ return async function handler(req, res, transaction) {
         [String(req.query?.tx || ""), principal.merchantId, principal.locationId || null]
       );
       if (!recipient) return json(res, 404, {ok:false, error:"Este cobro no está disponible para facturación."});
-      const firstName = recipient.first_name?.trim();
-      const lastName = recipient.last_name?.trim();
-      const identification = recipient.person_identification?.trim() || "";
-      return json(res, 200, {
-        ok: true,
-        fullName: firstName && lastName ? firstName + " " + lastName : null,
-        cedula: /^\d{10}$/.test(identification) ? identification : null
-      });
+      return json(res, 200, {ok:true, source:recipient.invoice_recipient ? "transaction" : "profile",
+        ...(recipient.invoice_recipient || billingFromPerson(recipient).recipient)});
     }
 
     if (req.method === "POST" && action === "create") {
@@ -1090,6 +1085,7 @@ return async function handler(req, res, transaction) {
       }
 
       const result = await confirmCharge(sql, tx, token, employeePrincipal);
+      if (result.code === 'billing_incomplete') return json(res,422,{code:'BILLING_PROFILE_INCOMPLETE',error:'Completa tus datos de facturación en Mi ReVale antes de confirmar el pago.'});
       if(result.code === 'rule_denied') return json(res,409,{message:'RVL-020',error:result.message,ruleDenied:true});
 
       if (result.code === "not_found") {
