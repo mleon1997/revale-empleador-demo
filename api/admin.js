@@ -1,3 +1,4 @@
+import { ensureTransferReports, reportFile, sendProof, reviewQueue, reviewReport, candidates } from '../lib/revale-transfer-reports.js';
 import { getSql } from "../lib/revale-db.js";
 import { assertSameOrigin } from '../lib/revale-security.js';
 import { financialResponse } from '../lib/revale-financial-transaction.js';
@@ -316,6 +317,16 @@ export default async function handler(req,res,transaction){
     }
     const principal=await getAdminPrincipal(sql,req);
     if(!principal)return json(res,401,{ok:false,error:"Sesión requerida"});
+    if(['transfer-proof','transfer-queue','transfer-candidates','transfer-review'].includes(action)){
+      if(!roleAllowed(principal,['superadmin','finance']))return json(res,403,{ok:false,error:'Se requiere acceso financiero.'});
+      if(!sql.inTransaction)await ensureTransferReports(sql);
+      if(req.method==='GET'&&action==='transfer-proof')return sendProof(res,await reportFile(sql,String(req.query.id||''),null),req.query.id);
+      if(req.method==='GET'&&action==='transfer-queue')return json(res,200,{ok:true,...await reviewQueue(sql,Math.max(0,Math.min(100000,parseInt(req.query.offset,10)||0)))});
+      if(req.method==='GET'&&action==='transfer-candidates')return json(res,200,{ok:true,receipts:await candidates(sql,String(req.query.id||''))});
+      if(req.method==='POST'&&sql.inTransaction&&action==='transfer-review'){
+        await reviewReport(sql,principal,req.body||{});return json(res,200,{ok:true});
+      }
+    }
     if(req.method==='POST'&&!sql.inTransaction)return await financialResponse(sql,res,(tx,buffer)=>handler(req,buffer,tx));
 
     const requireRoles=(roles)=>{
@@ -1906,7 +1917,7 @@ export default async function handler(req,res,transaction){
     return json(res,405,{ok:false,error:"Acción no soportada"});
   }catch(error){
     if(transaction)throw error;
-    if ([403,409].includes(error.status)) return json(res,error.status,{ok:false,error:error.message});
+    if ([403,409].includes(error.status)||(['transfer-candidates','transfer-proof'].includes(action)&&[400,404].includes(error.status))) return json(res,error.status,{ok:false,error:error.message});
     console.error("ReVale admin API error",{code:error.code||'INTERNAL',action});
     return json(res,500,{ok:false,error:"Error interno del servicio"});
   }

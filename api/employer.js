@@ -1,3 +1,4 @@
+import { ensureTransferReports, listBatchReports, submitReport, reportFile, sendProof } from '../lib/revale-transfer-reports.js';
 import { getSql } from '../lib/revale-db.js';
 import { assertSameOrigin } from '../lib/revale-security.js';
 import { getEmployerPrincipal } from '../lib/revale-auth.js';
@@ -28,7 +29,18 @@ export function createEmployerHandler({database=getSql,authenticate=getEmployerP
         if(action==='programs')return json(res,200,{ok:true,programs:await programs(sql,principal.employerId)});
         if(action==='employees')return json(res,200,{ok:true,employees:await employees(sql,principal.employerId,req.query?.program_id||null)});
         if(action==='funding')return json(res,200,{ok:true,...await funding(sql,principal.employerId,offset)});
-        if(action==='funding-detail'){const id=String(req.query?.id||'');return json(res,200,{ok:true,...await fundingDetail(sql,principal.employerId,id),approval:await approvalDetail(sql,principal,id)});}
+        if(action==='transfer-proof'){
+          requireCapability('reportTransfer');await ensureTransferReports(sql);
+          return sendProof(res,await reportFile(sql,String(req.query.id||''),principal.employerId),req.query.id);
+        }
+        if(action==='funding-detail'){
+          const id=String(req.query?.id||''), detail=await fundingDetail(sql,principal.employerId,id);
+          await ensureTransferReports(sql);
+          const reports=await listBatchReports(sql,principal.employerId,id);
+          return json(res,200,{ok:true,...detail,approval:await approvalDetail(sql,principal,id),
+            pending_reported:reports.filter(r=>r.status==='pending').reduce((n,r)=>n+Math.round(100*r.amount),0)/100,
+            transfer_reports:can.reportTransfer?reports:[]});
+        }
         if(action==='team')return json(res,200,{ok:true,members:await team(sql,principal),policy:await approvalPolicy(sql,principal.employerId)});
         if(action==='approvals')return json(res,200,{ok:true,...await approvalInbox(sql,principal,req.query)});
         if(action==='reports')return json(res,200,{ok:true,...await report(sql,principal,req.query)});
@@ -44,6 +56,10 @@ export function createEmployerHandler({database=getSql,authenticate=getEmployerP
         }
       }
       if(req.method==='POST') {
+        if(action==='report-transfer'){
+          requireCapability('reportTransfer');await ensureTransferReports(sql);
+          return json(res,201,{ok:true,report:await submitReport(sql,principal,req.body||{})});
+        }
         if(action==='invite-team'){requireCapability('manageTeam');return json(res,200,{ok:true,invitation:await inviteTeamMember(sql,principal,req.body||{})});}
         if(action==='update-team'){requireCapability('manageTeam');return json(res,200,{ok:true,member:await updateTeamMember(sql,principal,req.body||{})});}
         if(action==='update-approval-policy'){requireCapability('managePolicy');return json(res,200,{ok:true,policy:await updateApprovalPolicy(sql,principal,req.body||{})});}
@@ -61,7 +77,7 @@ export function createEmployerHandler({database=getSql,authenticate=getEmployerP
       return json(res,405,{ok:false,error:'Acción no soportada.'});
     } catch(error) {
       if(['40001','40P01','23505'].includes(error.code))error=problem(409,'Otra persona actualizó este registro o el acceso ya existe. Revisa los datos e intenta nuevamente.');
-      if(!error.status)console.error('ReVale employer API error',error);
+      if(!error.status)console.error('ReVale employer API error',{action:req.query?.action,code:error.code||'INTERNAL'});
       return json(res,error.status||500,{ok:false,error:error.status?error.message:'No pudimos completar la operación. Intenta nuevamente.'});
     }
   };
