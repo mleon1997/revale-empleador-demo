@@ -21,3 +21,5 @@ body:has(dialog[open]){overflow:hidden}.funding-footer{position:sticky;bottom:-2
 
 .btn.remove-employee{color:#8e302c}
 .btn.confirm-removal{background:#8e302c;color:#fff}
+
+.transfer-panel{border:1px solid var(--line);border-radius:15px;padding:18px;margin:18px 0;background:#f6f8f1}.transfer-panel h3{margin:0 0 5px}.transfer-panel>p,.transfer-item small{font-size:13px;color:#535b55}.transfer-panel>.btn{margin-top:10px}.transfer-item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}.transfer-item small{display:block;margin:4px 0}.transfer-item a{flex-shrink:0}.transfer-panel .notice{margin:8px 0}@media(max-width:560px){.transfer-item{align-items:start;flex-direction:column}}

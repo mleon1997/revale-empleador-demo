@@ -110,6 +110,11 @@ button,input{font:inherit}.hidden{display:none!important}.word{font-weight:950;l
         <div class="section-head" style="border-top:1px solid #edf1ee"><div><h3>Movimientos del extracto</h3><p id="bankEntryMeta">Selecciona un extracto para revisar sus movimientos.</p></div></div>
         <table class="table"><thead><tr><th>Fecha</th><th>Descripción / referencia</th><th style="text-align:right">Monto</th><th>Sugerencia</th><th>Estado</th><th></th></tr></thead><tbody id="bankEntryRows"><tr><td colspan="6">Sin movimientos cargados.</td></tr></tbody></table>
       </section>
+      <section id="transferQueue" class="card" style="overflow:auto;margin-bottom:15px" hidden>
+        <div class="section-head"><div><h3>Comprobantes por verificar</h3><p>Transferencias reportadas por los empleadores. Verifica cada abono contra el banco.</p></div><button class="btn secondary" onclick="loadTransferQueue()">Actualizar</button></div>
+        <table class="table"><thead><tr><th>Empresa</th><th>Recarga</th><th>Fecha</th><th>Operación</th><th>Monto</th><th>Comprobante</th></tr></thead><tbody id="transferQueueBody"></tbody></table>
+        <div class="actions"><button hidden id="transferPrev" class="btn secondary" onclick="loadTransferQueue(Math.max(0,transferOffset-25))">Anterior</button><button hidden id="transferNext" class="btn secondary" onclick="loadTransferQueue(transferOffset+25)">Siguiente</button></div>
+      </section>
       <section class="card" style="overflow:hidden">
         <div class="section-head"><div><h3>Solicitudes y movimientos bancarios</h3><p>Solicitud → ingreso bancario → fondos verificados → acreditación.</p></div></div>
         <table class="table"><thead><tr><th>Solicitud</th><th>Empresa</th><th>Programa</th><th style="text-align:right">Asignaciones</th><th style="text-align:right">Banco recibido</th><th style="text-align:right">Faltante / exceso</th><th>Estado</th><th></th></tr></thead><tbody id="fundingRows"></tbody></table>
@@ -318,7 +323,7 @@ function render(){const c=s.overview?.counts||{},m=s.overview?.money||{};q("kMer
 function card(t,d,fn){return "<div class='queue-item'><div><b>"+esc(t)+"</b><small>"+esc(d)+"</small></div><button class='btn secondary' onclick='"+fn+"'>Revisar</button></div>"}
 function auditRow(x){return "<div class='audit-row'><i></i><div><b>"+esc(x.action)+" · "+esc(x.resource_type)+"</b><span>"+new Date(x.created_at).toLocaleString("es-EC")+" · "+esc(x.actor_id||x.actor_type)+"</span></div></div>"}
 function showHome(){hide();q("homeScreen").classList.remove("hidden");nav("navHome");q("topTitle").textContent="Inicio · Back Office"}
-async function showFunding(){hide();q("fundingScreen").classList.remove("hidden");nav("navFunding");q("topTitle").textContent="Fondeos";await loadTreasuryControl()}
+async function showFunding(){hide();q("fundingScreen").classList.remove("hidden");nav("navFunding");q("topTitle").textContent="Fondeos";await Promise.all([loadTreasuryControl(),loadTransferQueue()])}
 function showSettlements(){hide();q("settlementsScreen").classList.remove("hidden");nav("navSettlements");q("topTitle").textContent="Liquidaciones"}
 function showOnboarding(){hide();q("onboardingScreen").classList.remove("hidden");nav("navOnboarding");q("topTitle").textContent="Onboarding"}
 function showMerchants(){hide();q("merchantsScreen").classList.remove("hidden");nav("navMerchants");q("topTitle").textContent="Comercios"}
@@ -815,5 +820,6 @@ function closeModal(){q("modalRoot").innerHTML=""}
 document.addEventListener("keydown",e=>{if(e.key==="Enter"&&!q("login").classList.contains("hidden"))login()});
 (async function init(){const p=new URLSearchParams(location.search);if(p.get("demo")==="1"){q("demo").classList.remove("hidden");q("email").value="ops@demo.revale.app";q("password").value="ops-demo"}await restore()})();
 </script>
+<script src="/admin/transfer-reports.js?v=1"></script>
 </body>
 </html>
