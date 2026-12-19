@@ -1,3 +1,4 @@
+import { employeeDemoCredits } from '../lib/revale-demo-orders.js';
 import { getEmployeeBilling, saveEmployeeBilling } from "../lib/revale-billing.js";
 import { assertSameOrigin } from "../lib/revale-security.js";
 import { getSql } from "../lib/revale-db.js";
@@ -108,6 +109,7 @@ async function handleEmployee(req, res, database, employeeSession) {
     }
     return json(res, 200, {
       ok: true,
+      demoCredits: await employeeDemoCredits(sql,principal),
       profile: { firstName: principal.firstName, lastName: principal.lastName, email: principal.email,
         identification: principal.identification, billing,
         demo: isAndreaDemo(principal) },

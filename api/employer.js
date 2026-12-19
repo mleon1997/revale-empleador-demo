@@ -1,3 +1,4 @@
+import { demoAllowed, listDemoOrders, createDemoOrder, demoDetail, advanceDemoOrder } from '../lib/revale-demo-orders.js';
 import { paymentOrder, sendPaymentOrder } from '../lib/revale-payment-order.js';
 import { bonusTemplate, previewBonuses, submitBonuses } from '../lib/revale-bulk-funding.js';
 import { ensureTransferReports, listBatchReports, submitReport, reportFile, sendProof } from '../lib/revale-transfer-reports.js';
@@ -20,12 +21,21 @@ export function createEmployerHandler({database=getSql,authenticate=getEmployerP
       await ensureSchema(sql);
       const action=String(req.query?.action||'overview');
       const can=capabilities(principal);
+      const simulate=demoAllowed(principal,paymentEnv);
+      if(action.startsWith('demo-')&&!simulate)throw problem(403,'Solo disponible para el administrador de la demo.');
       const requireCapability=key=>{if(!can[key])throw problem(403,'Tu rol no permite realizar esta acción.');};
       if(req.method==='GET') {
         const offset=Math.min(100000,Math.max(0,Math.floor(Number(req.query?.offset)||0)));
+        if(action==='demo-orders')return json(res,200,{ok:true,...await listDemoOrders(sql,principal,paymentEnv,offset)});
+        if(['demo-detail','demo-order','demo-pdf'].includes(action)){
+          const detail=await demoDetail(sql,principal,paymentEnv,String(req.query.id||''));
+          if(action==='demo-pdf')return await sendPaymentOrder(res,detail.order,req.query.revision);
+          return json(res,200,{ok:true,...(action==='demo-order'?{order:detail.order}:detail)});
+        }
         if(action==='dashboard') {
           const [base,funds,merchants,policy,approvals]=await Promise.all([overview(sql,principal),funding(sql,principal.employerId),sql.query('SELECT id,name,slug FROM revale.merchants WHERE active=true ORDER BY name'),approvalPolicy(sql,principal.employerId),approvalSummary(sql,principal)]);
-          return json(res,200,{ok:true,...base,fundingList:funds,policy,approvals,merchants:merchants.map(r=>merchantPresentation(principal,r))});
+          const simulation=simulate?await listDemoOrders(sql,principal,paymentEnv):null;
+          return json(res,200,{ok:true,...base,simulation,fundingList:funds,policy,approvals,merchants:merchants.map(r=>merchantPresentation(principal,r))});
         }
         if(action==='overview')return json(res,200,{ok:true,...await overview(sql,principal)});
         if(action==='programs')return json(res,200,{ok:true,programs:await programs(sql,principal.employerId)});
@@ -78,6 +88,10 @@ export function createEmployerHandler({database=getSql,authenticate=getEmployerP
         }
       }
       if(req.method==='POST') {
+        if(action==='demo-submit-excel'||action==='demo-submit-manual'){
+          return json(res,200,{ok:true,...await createDemoOrder(sql,principal,paymentEnv,req.body||{},action==='demo-submit-excel')});
+        }
+        if(action==='demo-advance')return json(res,200,{ok:true,...await advanceDemoOrder(sql,principal,paymentEnv,req.body||{})});
         if(action==='report-transfer'){
           requireCapability('reportTransfer');await ensureTransferReports(sql);
           return json(res,201,{ok:true,report:await submitReport(sql,principal,req.body||{})});

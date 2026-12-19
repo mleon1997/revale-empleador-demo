@@ -165,10 +165,18 @@ The payment order is an instruction to transfer the outstanding amount. Neither 
 
 ### Enabling a receiving account
 
-Keep REVALE_PAYMENT_ACCOUNT unset until Treasury verifies the bank certificate and account ownership. Never commit real bank instructions. Demo mode and Vercel previews cannot issue orders.
+Keep REVALE_PAYMENT_ACCOUNT unset until Treasury verifies the bank certificate and account ownership. Never commit real bank instructions. Demo mode and Vercel previews cannot issue payable orders.
 
 1. Register the verified primary client_funds USD account in ReVale Treasury, including its bank and final four digits.
 2. In the live server environment only, configure REVALE_PAYMENT_ACCOUNT as one JSON object with string properties treasury_id (the Treasury account ID), bank (exact Treasury bank name), beneficiary (BENEFIZ S.A.), ruc (13 digits ending in 001), account_type (Corriente or Ahorros) and account_number (a string retaining leading zeros). Set the boolean verified to true only after checking all details. Redeploy the live server.
 3. Check the visible order against the certificate before the first transfer. To suspend instructions immediately, deactivate the account or remove its primary designation. Remove the configuration and redeploy before reassigning the destination. Reconcile payments in transit separately.
 
 No account data is read from a client, a spreadsheet, or an uploaded proof of payment. The PDF is streamed privately and omits employee-level details.
+
+## Isolated employer demo
+
+When REVALE_MODE is demo and the authenticated ReVale demo employer administrator is active, Recargas uses the demo endpoints for new Excel and manual submissions. The existing eligibility and workbook checks still run. Every other environment, company and role is denied by the server before accessing the simulation. The original requests and their real approval path are separate.
+
+The simulation stores its roster and ordered events in revale.demo_bonus_orders. The server chooses the number of mock approvals from the employer threshold. Each simulated transfer generates an in-app receipt. Reporting it and verifying it are distinct actions. A partial verification leaves the outstanding amount on the same order. Orders use RV-DEMO references, non-routable fictional account details and a sample-only PDF. No bank upload is necessary.
+
+Only a fully verified simulation can create demo_bonus_credits. Optimistic version checks and a serializable, all-or-nothing insert protect against duplicates. A separate, non-spendable demo balance is visible per recipient and in Andrea's demo account. This flow never updates treasury, company approval decisions, bank imports, benefit_accounts, ledger_entries or settlements. Existing live issuance requirements remain in force.
