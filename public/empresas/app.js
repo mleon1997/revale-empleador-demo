@@ -49,7 +49,7 @@
   const frequency={monthly:'Mensual',biweekly:'Quincenal',weekly:'Semanal',one_time:'Una vez',custom:'Personalizada'};
   const rollover={no_rollover:'No acumulable',full_rollover:'Acumulable',capped_rollover:'Acumulación limitada'};
   const roleNames={admin:'Administración',finance:'Finanzas',hr:'Recursos Humanos',viewer:'Consulta'};
-  const navs=[['home','home','Resumen'],['employees','team','Colaboradores'],['programs','gift','Beneficios'],['funding','wallet','Recargas'],['approvals','shield','Aprobaciones'],['reports','chart','Reportes'],['team','user','Equipo y permisos']];
+  const navs=[['home','home','Resumen'],['employees','team','Colaboradores'],['programs','gift','Beneficios'],['funding','wallet','Recargas'],['approvals','shield','Aprobaciones'],['reports','chart','Reportes'],['audit','receipt','Respaldo documental'],['team','user','Equipo y permisos']];
   const state={data:null,view:navs.some(n=>n[0]===location.hash.slice(1))?location.hash.slice(1):'home',search:'',employeeFilter:'all',employeeProgram:'',employeeAccess:'all',fundingFilter:'all',report:null,reportFilter:{},loading:false,request:null,team:null,inbox:null,approvalFilter:'pending',sectionError:''};
   let toastTimer,sessionVersion=0;
   const initials=(first,last='')=>((String(first||'').split(' ')[0][0]||'')+(String(last||'').split(' ')[0][0]||'')).toUpperCase();
@@ -63,7 +63,7 @@
   async function request(url,options={}){const r=await fetch(url,{credentials:'same-origin',cache:'no-store',...options,headers:{...(options.body?{'Content-Type':'application/json'}:{}),...options.headers}});const d=await r.json().catch(()=>({}));if(!r.ok)throw Object.assign(new Error(d.error||'No pudimos conectar. Intenta nuevamente.'),{status:r.status});return d;}
   const api=(action,query={})=>request('/api/employer?'+new URLSearchParams({action,...query}));
   const post=(action,body)=>request('/api/employer?action='+action,{method:'POST',body:JSON.stringify(body)});
-  function handleError(error){if(error.status===401){sessionVersion++;state.data=null;state.request=null;close();renderLogin('Tu sesión terminó. Ingresa nuevamente.');return;}toast(error.message);}
+  function handleError(error){if(error.status===401){sessionVersion++;resetAudit();state.data=null;state.request=null;close();renderLogin('Tu sesión terminó. Ingresa nuevamente.');return;}toast(error.message);}
   function show(title,html,wide=false){const d=$('sheet');d.classList.toggle('wide',wide);d.innerHTML=`<div class="sheet-head"><h2 id="sheet-title">${esc(title)}</h2><button class="round" data-action="close" aria-label="Cerrar">${icon('close')}</button></div>${html}`;if(!d.open)d.showModal();}
   function close(){$('sheet').close();}
   // Discard the workbook and the review handlers when the dialog closes, including Escape.
@@ -88,10 +88,10 @@
       <div class="login-trust">${icon('shield')} Un acceso personal para cada administrador</div><button class="login-help" data-action="help">¿Necesitas una mano? ${icon('arrow')}</button><p class="login-signoff">El bienestar de tu equipo.<br><b>La tranquilidad de tenerlo claro.</b></p></div></main></div>`;
     $('login-form').addEventListener('submit',async e=>{e.preventDefault();const button=$('login-submit');if(button.disabled)return;button.disabled=true;button.setAttribute('aria-busy','true');button.textContent='Ingresando…';$('login-error').classList.add('hidden');try{await request('/api/employer-auth?action=login',{method:'POST',body:JSON.stringify({email:$('email').value,password:$('password').value})});await loadAll();}catch(error){if($('login-error')){$('login-error').textContent=error.message;$('login-error').classList.remove('hidden');}if(button.isConnected){button.disabled=false;button.removeAttribute('aria-busy');button.innerHTML='Entrar a ReVale Empresas '+icon('arrow');}}});
   }
-  async function loadAll(){const version=sessionVersion;const data=await api('dashboard');if(version!==sessionVersion)return;state.data=data;state.team=null;state.inbox=null;render();if(location.hash.startsWith('#certificado/'))return openCertificate();if(state.view==='reports')await loadReport();if(['team','approvals'].includes(state.view))await loadGovernance();}
+  async function loadAll(){const version=sessionVersion;const data=await api('dashboard');if(version!==sessionVersion)return;state.data=data;state.audit=null;state.team=null;state.inbox=null;render();if((location.hash.startsWith('#certificado/')||location.hash.startsWith('#respaldo/')))return openCertificate();if(state.view==='audit')await loadAudit();if(state.view==='reports')await loadReport();if(['team','approvals'].includes(state.view))await loadGovernance();}
   function render(){if(!state.data)return;const d=state.data,p=d.principal,name=p.displayName||p.email,role=roleNames[p.role]||'Consulta';
-    $('app').innerHTML=`<div class="shell"><aside class="sidebar">${brand()}<div class="company-card"><span>${icon('building')}</span><div><b>${esc(d.employer.name)}</b><small>${d.demo?'Cuenta de demostración':'ReVale Empresas'}</small></div></div><nav class="side-nav" aria-label="Navegación principal">${navs.map(([v,i,n])=>`<button class="nav-link ${state.view===v?'active':''}" data-nav="${v}" ${state.view===v?'aria-current="page"':''}>${icon(i)}${n}</button>`).join('')}</nav><div class="sidebar-bottom"><div class="side-caption">${icon('gift')}Un beneficio para tu equipo.<br>Una buena decisión cada día.</div><button class="user-card" data-action="account"><span class="avatar green">${esc(initials(name.split(' ')[0],name.split(' ')[1]))}</span><span><b>${esc(name)}</b><small>${esc(role)}</small></span>${icon('chevron')}</button></div></aside>
-      <div class="workspace"><header class="topbar"><div class="breadcrumbs">ReVale Empresas <span>/</span><b>${esc(navs.find(n=>n[0]===state.view)?.[2])}</b></div><div class="mobile-brand">${brand()}</div><div class="top-tools"><span class="today">${esc(day(new Date().toISOString()))}</span>${d.demo?'<span class="badge demo">Cuenta demo</span>':''}<button class="round" data-action="refresh" aria-label="Actualizar datos">${icon('refresh')}</button><button class="round" data-action="help" aria-label="Ayuda">${icon('help')}</button><button class="round avatar green" data-action="account" aria-label="Mi cuenta">${esc(initials(name.split(' ')[0],name.split(' ')[1]))}</button></div></header><main id="main">${view()}</main><div class="sync-note">Actualizado ${esc(dateTime(d.updatedAt))} · Hora de Ecuador</div></div><nav class="footer-nav" aria-label="Navegación móvil">${navs.filter(n=>['home','employees','funding','approvals'].includes(n[0])).map(([v,i,n])=>`<button class="${state.view===v?'active':''}" data-nav="${v}" ${state.view===v?'aria-current="page"':''}>${icon(i)}${n}</button>`).join('')}<button data-action="more-nav" class="${['team','programs','reports'].includes(state.view)?'active':''}">${icon('plus')}Más</button></nav></div>`;bindView();}
+    $('app').innerHTML=`<div class="shell"><aside class="sidebar">${brand()}<div class="company-card"><span>${icon('building')}</span><div><b>${esc(d.employer.name)}</b><small>${d.demo?'Cuenta de demostración':'ReVale Empresas'}</small></div></div><nav class="side-nav" aria-label="Navegación principal">${navs.filter(n=>n[0]!=='audit'||auditAllowed()).map(([v,i,n])=>`<button class="nav-link ${state.view===v?'active':''}" data-nav="${v}" ${state.view===v?'aria-current="page"':''}>${icon(i)}${n}</button>`).join('')}</nav><div class="sidebar-bottom"><div class="side-caption">${icon('gift')}Un beneficio para tu equipo.<br>Una buena decisión cada día.</div><button class="user-card" data-action="account"><span class="avatar green">${esc(initials(name.split(' ')[0],name.split(' ')[1]))}</span><span><b>${esc(name)}</b><small>${esc(role)}</small></span>${icon('chevron')}</button></div></aside>
+      <div class="workspace"><header class="topbar"><div class="breadcrumbs">ReVale Empresas <span>/</span><b>${esc(navs.find(n=>n[0]===state.view)?.[2])}</b></div><div class="mobile-brand">${brand()}</div><div class="top-tools"><span class="today">${esc(day(new Date().toISOString()))}</span>${d.demo?'<span class="badge demo">Cuenta demo</span>':''}<button class="round" data-action="refresh" aria-label="Actualizar datos">${icon('refresh')}</button><button class="round" data-action="help" aria-label="Ayuda">${icon('help')}</button><button class="round avatar green" data-action="account" aria-label="Mi cuenta">${esc(initials(name.split(' ')[0],name.split(' ')[1]))}</button></div></header><main id="main">${view()}</main><div class="sync-note">Actualizado ${esc(dateTime(d.updatedAt))} · Hora de Ecuador</div></div><nav class="footer-nav" aria-label="Navegación móvil">${navs.filter(n=>['home','employees','funding','approvals'].includes(n[0])).map(([v,i,n])=>`<button class="${state.view===v?'active':''}" data-nav="${v}" ${state.view===v?'aria-current="page"':''}>${icon(i)}${n}</button>`).join('')}<button data-action="more-nav" class="${['team','programs','reports','audit'].includes(state.view)?'active':''}">${icon('plus')}Más</button></nav></div>`;bindView();}
   function pageHead(kicker,title,description,actions=''){return `<div class="page-head"><div><span class="eyebrow">${esc(kicker)}</span><h1>${esc(title)}</h1><p>${esc(description)}</p></div>${actions?`<div class="page-actions">${actions}</div>`:''}</div>`;}
   function metric(label,value,note,ico){return `<div class="metric"><div class="metric-top"><span>${esc(label)}</span>${icon(ico)}</div><div class="money">${esc(value)}</div><p>${esc(note)}</p></div>`;}
   function benefitMini(p){return `<div class="benefit-mini"><span class="benefit-symbol">${icon('fork')}</span><div class="benefit-copy"><h3>${esc(p.name)}</h3><p>${esc(frequency[p.allocation_frequency])} · ${Number(p.active_employees)} ${Number(p.active_employees)===1?'colaborador':'colaboradores'}</p></div><span class="money">${money(p.allocation_amount)}</span></div>`;}
@@ -117,9 +117,125 @@
       (state.data.fundingList.funding.length?`<details class="help-details"><summary>Otras solicitudes de la empresa</summary><div class="table-scroll mobile-cards"><table class="table"><thead><tr><th>Recarga</th><th>Beneficio</th><th>Pedido</th><th>Recibido</th><th>Acreditado</th><th>Estado</th></tr></thead><tbody>${fundingRows()}</tbody></table></div></details>`:'');
     const f=state.data.funding;return pageHead('FONDOS PARA TU EQUIPO','Recarga. Acompaña. Repite.','Cada paso visible, desde tu solicitud hasta el saldo de tus colaboradores.',`${bulkButton()}${state.data.capabilities.requestFunding&&state.data.fundingList.funding.some(b=>b.status!=='cancelled')?'<button class="btn light" data-action="fund-repeat-last">'+icon('history')+'Repetir última recarga</button>':''}${requestButton()}`)+`<div class="metric-grid">${metric('Fondos recibidos',money(f.cash_received),'Transferencias verificadas por ReVale.','bank')}${metric('Fondos acreditados',money(f.allocated_funding),'Asignados mediante solicitudes de recarga.','check')}${metric('Por acreditar',money(f.unallocated_cash),'Fondos recibidos, netos de devoluciones.','wallet')}</div><div class="chip-row">${[['all','Todas'],['company_pending','En aprobación'],['pending','Por transferir'],['received','Por acreditar'],['allocated','Acreditadas'],['company_rejected','Rechazadas'],['company_cancelled','Retiradas'],['cancelled','Canceladas']].map(([v,n])=>`<button class="chip ${state.fundingFilter===v?'active':''}" data-funding-filter="${v}" aria-pressed="${state.fundingFilter===v}">${n}</button>`).join('')}</div><section class="card table-card"><div class="table-scroll mobile-cards"><table class="table"><thead><tr><th>Recarga</th><th>Beneficio</th><th class="right">Solicitado</th><th class="right">Recibido neto</th><th class="right">Acreditado</th><th>Estado</th></tr></thead><tbody>${fundingRows()}</tbody></table></div><div class="table-foot"><span>${state.data.fundingList.funding.length} solicitudes cargadas</span>${state.data.fundingList.hasMore?'<button class="text-btn" data-action="more-funding">Cargar más</button>':'<span>Historial de tu empresa</span>'}</div></section><div class="section-gap">${notice('Tu empresa aprueba la solicitud. Después, ReVale verifica los fondos y completa sus controles para acreditar el beneficio.')}</div>`;}
   function reportRows(){const r=state.report;return r?.items.length?r.items.map(t=>`<tr><td><button class="ref" data-report="${esc(t.id)}">${esc(t.first_name+' '+t.last_name)}</button><small>${esc(dateTime(t.approved_at))}</small></td><td data-label="Restaurante">${esc(t.merchant_name)}<small>${esc(t.location_name||'')}</small></td><td class="optional">${esc(t.program_name)}</td><td data-label="Monto" class="right"><span class="money">${money(t.amount)}</span></td><td data-label="Estado">${badge(t.status)}</td><td data-label="Factura"><span class="badge ${t.invoice_status==='matched'?'':'wait'}">${t.invoice_status==='matched'?'Registrada':'Pendiente'}</span></td></tr>`).join(''):`<tr><td class="empty-cell" colspan="6">${empty('Este período está tranquilo.','No hay consumos registrados con estos filtros.','chart')}</td></tr>`;}
-  function reportsView(){const r=state.report,d=state.data,q=Object.keys(state.reportFilter).length?state.reportFilter:d.period;return pageHead('INFORMACIÓN PARA DECIDIR','Todo claro, hasta el último consumo.','Consulta el uso de tus beneficios y descarga el detalle para tu equipo.')+`<form id="report-form" class="period-form"><label>Desde<input type="date" name="from" aria-label="Desde" required value="${esc(q.from)}"></label><label>Hasta<input type="date" name="to" aria-label="Hasta" required value="${esc(q.to)}"></label><label>Beneficio<select name="program_id" aria-label="Beneficio"><option value="">Todos los beneficios</option>${d.programs.map(p=>`<option value="${esc(p.id)}" ${q.program_id===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label><button class="btn" type="submit">Aplicar filtros</button><button class="btn light export" type="button" data-action="export-report" ${!r?.items.length||state.loading?'disabled':''}>${icon('download')}Exportar CSV</button></form><div id="report-content">${state.loading?'<div class="empty"><span class="spinner"></span><p>Cargando tus reportes…</p></div>':r?`<div class="metric-grid">${metric('Consumos netos',money(r.summary.spent),'Aprobados, excluyendo consumos devueltos.','fork')}${metric('Personas que lo disfrutaron',String(r.summary.participating_employees),'Colaboradores con consumos aprobados.','team')}${metric('Facturas pendientes',String(r.summary.invoices_pending),'Consumos aprobados sin factura registrada.','receipt')}</div><section class="card table-card"><div class="table-scroll mobile-cards"><table class="table"><thead><tr><th>Colaborador / fecha</th><th>Restaurante</th><th>Beneficio</th><th class="right">Monto</th><th>Consumo</th><th>Factura</th></tr></thead><tbody>${reportRows()}</tbody></table></div><div class="table-foot"><span>${r.items.length} de ${r.summary.total} consumos</span>${r.hasMore?'<button class="text-btn" data-action="more-report">Cargar más</button>':'<span>Hora de Ecuador</span>'}</div></section><p class="report-note">El período corresponde a la fecha de aprobación del consumo. Los consumos devueltos se muestran por trazabilidad y no suman al total neto. El estado “Registrada” indica que el comercio registró la factura; este reporte no la reemplaza.</p>`:empty('No pudimos cargar el reporte.','Usa Aplicar filtros para intentarlo otra vez.','refresh')}</div>`;}
-  function view(){return state.view==='team'?teamView():state.view==='approvals'?approvalsView():state.view==='employees'?employeesView():state.view==='programs'?programsView():state.view==='funding'?fundingView():state.view==='reports'?reportsView():home();}
-  async function go(viewName){if(!navs.some(n=>n[0]===viewName))return;close();state.view=viewName;history.replaceState(null,'','#'+viewName);render();window.scrollTo(0,0);if(viewName==='reports'&&!state.report)await loadReport();if(['team','approvals'].includes(viewName))await loadGovernance();}
+  const auditAllowed=()=>['admin','finance'].includes(state.data?.principal?.role);
+  const auditMonth=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Guayaquil'}).format(new Date()).slice(0,7);
+  const lastMonth=()=>{const m=auditMonth();return new Date(Date.UTC(+m.slice(0,4),+m.slice(5)-2,1)).toISOString().slice(0,7);};
+  let auditSeq=0;
+  function resetAudit(){
+    auditSeq++;
+    state.audit=null;state.auditOpts=null;state.auditError='';
+  }
+  function periodOptions(){
+    if(!state.auditOpts)state.auditOpts={source:state.data.simulation?'example':'books',month:lastMonth(),page:0,filter:'all'};
+    return state.auditOpts;
+  }
+  async function loadAudit(change={}){
+    if(!auditAllowed())return;
+    const token=++auditSeq;
+    const opts=state.auditOpts={...periodOptions(),page:0,...change};
+    state.audit=null;state.auditError='';
+    if(state.view==='audit')render();
+    try{
+      const data=await api('audit-summary',opts);
+      if(token!==auditSeq)return;
+      state.audit=data;
+    }catch(e){
+      if(token!==auditSeq)return;
+      if(e.status===401)return handleError(e);
+      state.auditError=e.message;
+    }
+    if(state.view==='audit'&&state.data)render();
+  }
+  const auditMoney=v=>v==null?'Por conciliar':money(v/100);
+  function auditView(){
+    if(!auditAllowed())return notice('Solo Administración y Finanzas pueden descargar respaldos.',true);
+    const q=periodOptions(),d=state.audit,v=d?.totals,example=q.source==='example',own=q.source==='simulation';
+    const option=(k,label,selected)=>`<option value="${k}" ${selected===k?'selected':''}>${label}</option>`;
+    const btn=(ext,label,style='light')=>`<button type="button" data-pack="${ext}" class="btn ${style}">${icon('download')}${label}</button>`;
+    const head=pageHead('REPORTES Y AUDITORÍA','Respaldo documental','Concilia los consumos del mes y reúne sus respaldos en un archivo ZIP.');
+    const control=`<div class="audit-controls">
+      ${state.data.simulation?`<label>Origen<select id="au-source">${option('example','Ejemplo con consumos',q.source)}${option('simulation','Mis recargas de prueba',q.source)}${option('books','Movimientos del portal demo',q.source)}</select></label>`:''}
+      <label>Período<input type="month" id="au-month" required max="${auditMonth()}" min="2000-01" value="${esc(q.month)}"></label>
+      <button class="btn light" type="button" data-audit="reload">${icon('refresh')} Actualizar</button>
+      ${d?btn('zip','Descargar expediente de auditoría','green'):''}</div>
+      <div class="audit-result" role="status" id="au-result"></div>`;
+    if(!d)return head+control+(state.auditError?notice(state.auditError,true):'<div class="card">Consultando el período…</div>');
+    const measure=(k,x)=>`<div><small>${k}</small><strong class="money">${auditMoney(x)}</strong></div>`;
+    const message=example?'Ejemplo con datos ficticios. El ZIP incluye dos certificados del pedido, la orden, un informe mensual, el Excel, tres facturas XML de muestra y una nota de crédito.':
+      own?'Tus recargas simuladas no generan compras. Usa «Ejemplo con consumos» para probar facturas y devoluciones.':
+      d.sample?'Entorno de prueba. Los archivos no tienen validez contable.':'Solo se adjuntan XML cuya entrega está habilitada. El informe no sustituye comprobantes fiscales.';
+    const label=d.open?'Corte provisional':'Mes cerrado';
+    const coverage=v.coverage==null?'—':v.coverage.toLocaleString('es-EC',{maximumFractionDigits:2})+' %';
+    const selector=`<select id="au-filter" aria-label="Filtrar documentos">${option('all','Todos los documentos',q.filter)}${option('pending','Por verificar',q.filter)}${option('missing','Sin XML adjunto',q.filter)}${option('notes','Notas de crédito',q.filter)}</select>`;
+    const row=(r,i)=>`<div class="audit-row"><div><b>${esc(r.merchant)}</b><small>${esc(r.label)} · ${esc(r.number||'Sin número')}</small><small>${esc(r.tx)}</small></div>
+      <div><b class="money">${auditMoney(r.amount)}</b><small>${esc(r.date)}</small></div>
+      <div><span class="badge ${r.verified?'':'wait'}">${esc(r.status)}</span><small>${r.available?'XML incluido':r.verified?'Sin autorización de entrega':'XML no disponible'}</small></div>
+      <div>${r.available?'<b class="au-ready">Incluido en ZIP</b>':r.requested?'<span>Solicitado</span>':`<button type="button" class="btn light" data-ask-doc="${i}">${d.sample?'Simular solicitud':'Solicitar XML'}</button>`}</div></div>`;
+    return head+control+`<div class="au-info">${icon('info')}<span>${esc(message)}</span></div>
+      <div class="au-grid"><section class="au-summary"><div class="au-head"><span>Consumos netos · USD</span><span>${label}</span></div>
+       <strong class="money">${auditMoney(v.net)}</strong>
+       <div class="au-detail">${measure('Saldo inicial',v.initial)}${measure('Acreditado',v.credited)}${measure('Consumos',v.consumed)}${measure('Devoluciones',v.refunds)}${measure('Saldo final',v.closing)}</div></section>
+      <section class="card au-coverage"><div class="au-head"><h3>Facturas verificadas</h3><strong>${coverage}</strong></div>
+       <progress max="100" value="${Number(v.coverage||0)}"></progress>
+       <p>${v.verified} de ${v.count} ${v.count===1?'factura':'facturas'} · ${v.pending} por verificar</p>
+       <p>${v.notes} ${v.notes===1?'nota de crédito':'notas de crédito'} · ${v.notesPending} por verificar</p>
+       <p>${v.attached} XML ${v.attached===1?'incluido':'incluidos'} · ${v.orders} ${v.orders===1?'pedido':'pedidos'} del período</p></section></div>
+      ${v.initial==null?notice('Hay movimientos sin conciliar. El informe omite los saldos que no se pueden determinar.',true):''}
+      <div class="au-files">${btn('pdf',d.open?'Informe provisional en PDF':'Certificado mensual en PDF')}${btn('xlsx','Anexo individual en Excel')}</div>
+      <section class="card au-list"><div class="au-head"><h2>Facturas y notas de crédito</h2>${selector}</div>
+      <p>Este filtro solo cambia la lista. Las descargas incluyen el mes completo.</p>
+      ${d.documents.map(row).join('')||'<div class="au-none">No hay documentos para esta selección.</div>'}
+      ${d.total>30?`<div class="au-files"><button class="btn light" data-au-page="${q.page-1}" ${!q.page?'disabled':''}>Anterior</button>
+        <span>Página ${q.page+1} de ${Math.ceil(d.total/30)}</span><button class="btn light" data-au-page="${q.page+1}" ${(q.page+1)*30>=d.total?'disabled':''}>Siguiente</button></div>`:''}</section>`;
+  }
+  async function auditDownload(button){
+    const data=state.audit,ext=button.dataset.pack,status=$('au-result'),version=sessionVersion;
+    if(!data||!status)return;
+    const valid=()=>version===sessionVersion&&data===state.audit&&status.isConnected;
+    const buttons=Array.from(document.querySelectorAll('button[data-pack]'));
+    buttons.forEach(b=>b.disabled=true);
+    status.textContent='Preparando '+ext.toUpperCase()+' del período…';
+    try{
+      const response=await fetch('/api/employer?'+new URLSearchParams({action:'audit-'+ext,...periodOptions(),revision:data.revision}),
+        {credentials:'same-origin',cache:'no-store'});
+      if(!response.ok)throw Object.assign(new Error((await response.json().catch(()=>({}))).error||'No se pudo generar el archivo.'),{status:response.status});
+      const blob=await response.blob();
+      if(!valid())return;
+      if(blob.size<20||!blob.type.startsWith('application/'))throw Error('Respuesta incompleta. Vuelve a descargar.');
+      const link=document.createElement('a');link.href=URL.createObjectURL(blob);
+      link.download=response.headers.get('Content-Disposition')?.match(/filename="([A-Za-z0-9.-]+)"/)?.[1]||'ReVale-'+data.month+'.'+ext;
+      document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(link.href),45000);
+      status.textContent='Descarga iniciada · '+link.download;
+    }catch(e){
+      if(valid()){status.textContent=e.message;handleError(e);}
+    }finally{buttons.forEach(b=>b.disabled=false);}
+  }
+  function askForDocument(i){
+    const d=state.audit,r=d.documents[i];
+    show('Solicitar respaldo',`<p class="sheet-sub">${esc(r.label)} · ${esc(r.merchant)} · ${auditMoney(r.amount)}</p>
+      ${notice(d.sample?'Prueba sin envío al comercio. Solo se marcará la solicitud en la demo.':'La solicitud aparecerá en el portal del comercio. La entrega del XML requiere autorización.')}
+      <div class="form-actions"><button class="btn light" data-action="close">Cancelar</button>
+      <button type="button" class="btn green" id="au-confirm">${d.sample?'Simular solicitud':'Confirmar solicitud'}</button></div>`);
+    $('au-confirm').onclick=async e=>{
+      const b=e.currentTarget;b.disabled=true;
+      try{
+        const q=periodOptions();
+        await post('audit-request',{source:q.source,month:q.month,tx:r.tx,kind:r.kind});
+        if(!b.isConnected||state.audit!==d)return;
+        close();await loadAudit({page:q.page});toast(d.sample?'Solicitud de prueba registrada':'Solicitud registrada en el portal del comercio');
+      }catch(error){b.disabled=false;handleError(error);}
+    };
+  }
+  document.addEventListener('change',e=>{
+    if(state.view!=='audit'||!state.data)return;
+    const {id,value}=e.target;
+    if(id==='au-month'&&e.target.validity.valid)loadAudit({month:value});
+    if(id==='au-filter')loadAudit({filter:value});
+    if(id==='au-source')loadAudit({source:value,filter:'all',month:value==='example'?lastMonth():auditMonth()});
+  });
+  function reportsView(){const r=state.report,d=state.data,q=Object.keys(state.reportFilter).length?state.reportFilter:d.period;return pageHead('INFORMACIÓN PARA DECIDIR','Todo claro, hasta el último consumo.','Consulta el uso de tus beneficios y descarga el detalle para tu equipo.',auditAllowed()?'<button class="btn light" data-nav="audit">Respaldo documental</button>':'')+`<form id="report-form" class="period-form"><label>Desde<input type="date" name="from" aria-label="Desde" required value="${esc(q.from)}"></label><label>Hasta<input type="date" name="to" aria-label="Hasta" required value="${esc(q.to)}"></label><label>Beneficio<select name="program_id" aria-label="Beneficio"><option value="">Todos los beneficios</option>${d.programs.map(p=>`<option value="${esc(p.id)}" ${q.program_id===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label><button class="btn" type="submit">Aplicar filtros</button><button class="btn light export" type="button" data-action="export-report" ${!r?.items.length||state.loading?'disabled':''}>${icon('download')}Exportar CSV</button></form><div id="report-content">${state.loading?'<div class="empty"><span class="spinner"></span><p>Cargando tus reportes…</p></div>':r?`<div class="metric-grid">${metric('Consumos netos',money(r.summary.spent),'Aprobados, excluyendo consumos devueltos.','fork')}${metric('Personas que lo disfrutaron',String(r.summary.participating_employees),'Colaboradores con consumos aprobados.','team')}${metric('Facturas pendientes',String(r.summary.invoices_pending),'Consumos aprobados sin factura registrada.','receipt')}</div><section class="card table-card"><div class="table-scroll mobile-cards"><table class="table"><thead><tr><th>Colaborador / fecha</th><th>Restaurante</th><th>Beneficio</th><th class="right">Monto</th><th>Consumo</th><th>Factura</th></tr></thead><tbody>${reportRows()}</tbody></table></div><div class="table-foot"><span>${r.items.length} de ${r.summary.total} consumos</span>${r.hasMore?'<button class="text-btn" data-action="more-report">Cargar más</button>':'<span>Hora de Ecuador</span>'}</div></section><p class="report-note">El período corresponde a la fecha de aprobación del consumo. Los consumos devueltos se muestran por trazabilidad y no suman al total neto. El estado “Registrada” indica que el comercio registró la factura; este reporte no la reemplaza.</p>`:empty('No pudimos cargar el reporte.','Usa Aplicar filtros para intentarlo otra vez.','refresh')}</div>`;}
+  function view(){return state.view==='audit'?auditView():state.view==='team'?teamView():state.view==='approvals'?approvalsView():state.view==='employees'?employeesView():state.view==='programs'?programsView():state.view==='funding'?fundingView():state.view==='reports'?reportsView():home();}
+  async function go(viewName){if(!navs.some(n=>n[0]===viewName))return;close();state.view=viewName;history.replaceState(null,'','#'+viewName);render();window.scrollTo(0,0);if(viewName==='audit')await loadAudit();if(viewName==='reports'&&!state.report)await loadReport();if(['team','approvals'].includes(viewName))await loadGovernance();}
   async function loadReport(more=false){if(state.loading)return;state.loading=true;if(!more)state.report=null;if(state.view==='reports')render();const version=sessionVersion;try{const r=await api('reports',{...(Object.keys(state.reportFilter).length?state.reportFilter:state.data.period),...(more?{offset:state.report.nextOffset}:{})});if(version!==sessionVersion)return;state.report=more?{...r,items:[...state.report.items,...r.items]}:r;}catch(e){handleError(e);}finally{state.loading=false;if(state.data&&state.view==='reports')render();}}
   async function loadGovernance(more=false){
     const viewName=state.view,version=sessionVersion,filter=state.approvalFilter;
@@ -427,10 +543,10 @@
       ${more?'<button type="button" class="text-btn" data-more-sim="1">Ver más pruebas</button>':''}
       </section>`;
   }
-  const certificateTitle=kind=>kind==='receipt'?'Recepción de anticipo':'Acreditación de beneficios';
+  const certificateTitle=kind=>kind==='month'?'Consumos del mes':kind==='receipt'?'Recepción de anticipo':'Acreditación de beneficios';
   function certificateButton(c){
     const title=certificateTitle(c.kind);
-    return `<button class="btn light" type="button" data-certificate="${esc(c.code)}" data-kind="${esc(c.kind)}" aria-label="Descargar PDF de ${esc(title)} · ${esc(c.operation||c.reference)}">${icon('download')}PDF</button>`;
+    return `<button class="btn light" type="button" data-archived="${c.archived?'1':'0'}" data-certificate="${esc(c.code)}" data-kind="${esc(c.kind)}" aria-label="Descargar PDF de ${esc(title)} · ${esc(c.operation||c.reference)}">${icon('download')}PDF</button>`;
   }
   function certificatesPanel(list=[],received=false,credited=false,cancelled=false){
     if(!state.data.capabilities.requestFunding)return '';
@@ -455,7 +571,7 @@
     button.disabled=true;
     try{
       const code=button.dataset.certificate;
-      const response=await fetch('/api/employer?'+new URLSearchParams({action:'certificate-pdf',code}),
+      const response=await fetch('/api/employer?'+new URLSearchParams({action:button.dataset.archived==='1'?'audit-original':'certificate-pdf',code}),
         {credentials:'same-origin',cache:'no-store'});
       if(!response.ok||response.headers.get('Content-Type')?.split(';')[0]!=='application/pdf'){
         const error=(await response.json().catch(()=>({}))).error;
@@ -476,20 +592,21 @@
 
   // The QR fragment contains only an opaque ID. Never send a user's PDF to the server.
   async function openCertificate(){
-    const code=location.hash.match(/^#certificado\/([0-9a-f-]{36})$/)?.[1];
+    const archived=location.hash.startsWith('#respaldo/');
+    const code=location.hash.match(/^#(?:certificado|respaldo)\/([0-9a-f-]{36})$/)?.[1];
     if(!state.data||!code)return;
     history.replaceState(null,'','#funding');state.view='funding';render();
     show('Verificar certificado','<p>Consultando el original de ReVale…</p>');
     const marker=$('sheet-title');
     try{
-      const {certificate:c}=await api('certificate-check',{code});
+      const {certificate:c}=await api(archived?'audit-check':'certificate-check',{code});c.archived=archived;
       if(!marker.isConnected||!$('sheet').open)return;
       show('Verificar certificado',`<p class="sheet-sub">${esc(c.employer)} · ${esc(c.reference)}</p>
         ${c.sample?notice('Muestra de la demo. Sin valor contable.',true):''}
         <section class="rv-certs">
           <div class="rv-cert-row"><div><b>${certificateTitle(c.kind)}</b><small>Original de ReVale · ${esc(day(c.at))}</small></div>${certificateButton(c)}</div>
           ${field('Importe',money(c.amount)+' USD')}
-          ${c.operation?field('Operación',c.operation):field('Personas',c.people)}
+          ${c.kind==='month'?field('Período',c.open?'Corte provisional':'Mes cerrado'):c.operation?field('Operación',c.operation):field('Personas',c.people)}
           ${field('Firma electrónica',c.signed?'Incluida en el PDF':'Sin firma')}
           <small class="rv-code">${esc(code)}</small><div class="rv-cert-result" role="status"></div>
         </section>
@@ -512,7 +629,7 @@
       };
     }catch(e){
       if(!marker.isConnected||!$('sheet').open)return;
-      if(e.status===401){history.replaceState(null,'','#certificado/'+code);return handleError(e);}
+      if(e.status===401){history.replaceState(null,'',(archived?'#respaldo/':'#certificado/')+code);return handleError(e);}
       show('Certificado no disponible',notice('Revisa el código y confirma que ingresaste con una cuenta autorizada de la empresa.',true));
     }
   }
@@ -707,8 +824,12 @@
     ['¿Qué contienen los reportes?','Consumos de los programas de tu empresa, fechas, restaurantes, montos, devoluciones y estado de registro de la factura. Puedes filtrar por período y exportar el detalle. El reporte no reemplaza la factura del restaurante.'],
     ['¿Necesitas ayuda con tu acceso?','Contacta al administrador de tu empresa o a tu contacto de ReVale para revisar tu usuario y sus permisos.']
   ].map(([title,copy])=>`<details class="help-details"><summary>${title}</summary><p>${copy}</p></details>`).join('')}`);}
-  async function logout(){await request('/api/employer-auth?action=logout',{method:'POST',body:'{}'});sessionVersion++;state.data=null;state.report=null;state.request=null;state.search='';state.employeeFilter='all';state.employeeProgram='';state.employeeAccess='all';state.onboarding=null;state.fundingFilter='all';state.reportFilter={};state.view='home';state.team=null;state.inbox=null;state.approvalFilter='pending';close();history.replaceState(null,'',location.pathname);renderLogin();}
+  async function logout(){await request('/api/employer-auth?action=logout',{method:'POST',body:'{}'});sessionVersion++;resetAudit();state.data=null;state.report=null;state.request=null;state.search='';state.employeeFilter='all';state.employeeProgram='';state.employeeAccess='all';state.onboarding=null;state.fundingFilter='all';state.reportFilter={};state.view='home';state.team=null;state.inbox=null;state.approvalFilter='pending';close();history.replaceState(null,'',location.pathname);renderLogin();}
   document.addEventListener('click',async event=>{const b=event.target.closest('button');if(!b||b.disabled)return;try{
+    if(b.dataset.pack)return await auditDownload(b);
+    if(b.dataset.audit==='reload')return await loadAudit({month:$('au-month').value});
+    if(b.dataset.auPage!=null)return await loadAudit({page:Number(b.dataset.auPage)});
+    if(b.dataset.askDoc!=null)return askForDocument(Number(b.dataset.askDoc));
     if(b.dataset.certificate)return await downloadCertificate(b);
     if(b.dataset.invite){b.disabled=true;try{return await inviteEmployee(b.dataset.invite);}finally{b.disabled=false;}}
     if(b.dataset.repeatFunding){b.disabled=true;try{return await repeatFunding(b.dataset.repeatFunding);}finally{b.disabled=false;}}
@@ -739,7 +860,7 @@
     if(b.dataset.funding)return await showFunding(b.dataset.funding);
     if(b.dataset.report)return showReport(b.dataset.report);
     const a=b.dataset.action;
-    if(a==='more-nav')return show('Tu espacio de empresa',`<div class="more-navigation">${navs.filter(n=>['programs','reports','team'].includes(n[0])).map(([v,i,n])=>`<button class="btn light" data-nav="${v}">${icon(i)}${n}${icon('chevron')}</button>`).join('')}</div>`);
+    if(a==='more-nav')return show('Tu espacio de empresa',`<div class="more-navigation">${navs.filter(n=>['programs','reports','team'].includes(n[0])||n[0]==='audit'&&auditAllowed()).map(([v,i,n])=>`<button class="btn light" data-nav="${v}">${icon(i)}${n}${icon('chevron')}</button>`).join('')}</div>`);
     if(a==='team-new')return memberForm();
     if(a==='policy-edit')return policyForm();
     if(a==='governance-retry')return await loadGovernance();
@@ -767,6 +888,6 @@
     if(a==='logout-confirm')return show('¿Cerrar tu sesión?',`<p class="sheet-sub">Podrás volver a entrar con tu correo y contraseña.</p><div class="form-actions"><button class="btn light" data-action="close">Seguir aquí</button><button class="btn" data-action="logout">Sí, cerrar sesión</button></div>`);
     if(a==='logout')return await logout();
   }catch(error){handleError(error);}});
-  window.addEventListener('hashchange',()=>{if(location.hash.startsWith('#certificado/'))return openCertificate().catch(handleError);const v=location.hash.slice(1);if(state.data&&navs.some(n=>n[0]===v))go(v);});
+  window.addEventListener('hashchange',()=>{if((location.hash.startsWith('#certificado/')||location.hash.startsWith('#respaldo/')))return openCertificate().catch(handleError);const v=location.hash.slice(1);if(state.data&&navs.some(n=>n[0]===v))go(v);});
   (async()=>{try{await loadAll();}catch(error){renderLogin(error.status===401?'':error.message);}})();
 })();
