@@ -813,7 +813,7 @@ body.role-supervisor .receipt-card{border-radius:26px}
 
 
 /* MERCHANT RECONCILIATION */
-.page-actions{display:flex;align-items:center;gap:10px}
+.page-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .movement-toolbar{display:grid;grid-template-columns:minmax(240px,1.5fr) .8fr .8fr .9fr auto;gap:10px;align-items:center;padding:14px;margin-bottom:14px}
 .movement-search{display:flex;align-items:center;gap:8px;border:1px solid var(--line);background:#fff;border-radius:13px;padding:0 12px;height:42px}
 .movement-search span{font-size:15px;color:#8a9690}
@@ -1121,6 +1121,7 @@ body.role-admin .operations-grid{display:none!important}
     </header>
 
     <div id="homeScreen" class="content">
+      <button id="gapNotice" class="btn btn-secondary hidden" style="margin:0 0 18px;white-space:normal;height:auto;background:#fff3d9;color:#66450a;text-align:left" onclick="openInvoiceGaps()"></button>
       <div class="product-head manager-home-head">
         <div>
           <div class="head-meta"><span class="merchant-name-text">El Hornero</span><i></i><span>Todas las sucursales</span></div>
@@ -1278,6 +1279,7 @@ body.role-admin .operations-grid{display:none!important}
       <div class="page-head">
         <div><span class="eyebrow">Trazabilidad</span><h1>Movimientos.</h1><p>Consulta, filtra y concilia los consumos registrados en ReVale.</p></div>
         <div class="page-actions">
+          <button id="gapButton" class="btn btn-secondary hidden" onclick="openInvoiceGaps()">Facturas pendientes</button>
           <button id="docQueueBtn" class="btn btn-secondary hidden" onclick="documentQueue()">Solicitudes de respaldo</button>
           <button id="exportTxBtn" class="btn btn-secondary" onclick="exportTransactions()">Exportar CSV</button>
           <button class="btn btn-primary" onclick="showHome()">+ Nuevo cobro</button>
@@ -1551,6 +1553,7 @@ body.role-admin .operations-grid{display:none!important}
   </div>
 </dialog>
 
+<script src="/comercios/invoice-gaps.js?v=1"></script>
 <script>
 var state={amount:0,reference:"",tx:"",token:"",expiresAt:0,poll:null,timer:null,idempotencyKey:null,transactions:[],settlements:[],role:"admin",userName:"Gerencia",merchant:null,location:null,merchantTerms:{discountRate:.025,taxRate:.15,settlementFrequency:"weekly",settlementWeekday:1}};
 function q(id){return document.getElementById(id)}
@@ -1590,8 +1593,11 @@ function applyMerchantConfig(){
 }
 function hideScreens(){["homeScreen","chargeScreen","approvedScreen","transactionsScreen","settlementsScreen","branchScreen","usersScreen"].forEach(function(x){q(x).classList.add("hidden")})}
 function nav(which){["navHome","navMov","navSettlement","navBranch","navUsers"].forEach(function(x){if(q(x))q(x).classList.remove("active")});if(which&&q(which))q(which).classList.add("active")}
-async function enterDemo(){q("login").classList.add("hidden");q("merchantApp").classList.remove("hidden");applyRole();await showHome()}
+async function enterDemo(){q("login").classList.add("hidden");q("merchantApp").classList.remove("hidden");applyRole();await showHome();
+  if(location.hash==='#facturas-pendientes'&&['admin','supervisor'].includes(state.role))await openInvoiceGaps();
+}
 async function logoutDemo(){
+  clearGapNotice();closeModal();
   clearInterval(state.poll);state.poll=null;clearInterval(state.timer);state.tx="";state.token="";
   if(q("billingDialog").open)q("billingDialog").close();
   try{await fetch("/api/auth?action=logout",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"})}catch(e){}
@@ -1666,7 +1672,7 @@ document.addEventListener("keydown",function(e){
 async function showHome(){
   hideScreens();q("homeScreen").classList.remove("hidden");
   q("topTitle").textContent=state.role==="admin"?merchantName()+" · Gerencia":merchantName()+" · "+locationName()+" · "+terminalName();
-  nav("navHome");setDashboardDate();
+  nav("navHome");setDashboardDate();refreshGapNotice();
   await Promise.all([loadTransactions(),loadMerchantTerms()]);
   if(state.role==="admin"){
     await Promise.all([loadBranchRequests(),loadMerchantUsers()]);
@@ -1777,6 +1783,7 @@ function applyRole(){
   q("branchNavLabel").textContent=state.role==="admin"?"Sucursales":"Mi sucursal";
   if(state.role==="admin"){q("navSettlement").classList.remove("hidden");q("financeNavTitle").classList.remove("hidden");q("navUsers").classList.remove("hidden")}else{q("navSettlement").classList.add("hidden");q("financeNavTitle").classList.add("hidden");q("navUsers").classList.add("hidden")};
   if(q("txLocationFilter"))q("txLocationFilter").classList.toggle("hidden",state.role!=="admin");
+  q("gapButton").classList.toggle("hidden",!["supervisor","admin"].includes(state.role));
   q("docQueueBtn").classList.toggle("hidden",!["supervisor","admin"].includes(state.role));
   if(q("exportTxBtn"))q("exportTxBtn").classList.toggle("hidden",state.role==="cashier");
   var terminalMode=state.role==="cashier"||state.role==="supervisor";
@@ -1971,6 +1978,7 @@ function fullDateTime(v){
 function syncMovementFilters(){
   if(!q("txLocationFilter"))return;
   q("txLocationFilter").classList.toggle("hidden",state.role!=="admin");
+  q("gapButton").classList.toggle("hidden",!["supervisor","admin"].includes(state.role));
   q("docQueueBtn").classList.toggle("hidden",!["supervisor","admin"].includes(state.role));
   if(q("exportTxBtn"))q("exportTxBtn").classList.toggle("hidden",state.role==="cashier");
   if(state.role!=="admin")return;
@@ -2019,7 +2027,7 @@ function exportTransactions(){
   var blob=new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");
   a.href=url;a.download="revale-movimientos-"+new Date().toISOString().slice(0,10)+".csv";document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url)
 }
-async function documentQueue(selectedTx){
+async function documentQueue(selectedTx,missingKind){
   if(!['admin','supervisor'].includes(state.role))return;
   var host=q('modalRoot');
   host.innerHTML='<div class="modal-bg"><div class="modal" role="dialog" aria-label="Respaldo de consumos"><span class="eyebrow">Documentación</span><h3>Facturas de consumos</h3><div id="docInbox">Consultando solicitudes…</div><div class="modal-actions"><button class="btn btn-secondary" onclick="closeModal()">Cerrar</button></div></div></div>';
@@ -2038,7 +2046,7 @@ async function documentQueue(selectedTx){
     }
     var editor=q('docEditor');
     function edit(tx,requested){
-      editor.innerHTML='<form id="docEntry" style="display:grid;gap:12px;margin-top:18px"><b>'+safeText(tx)+'</b>'+
+      editor.innerHTML=(!requested&&missingKind?'<p>Registra la '+(missingKind==='note'?'nota de crédito':'factura')+' del movimiento.</p>':'')+'<form id="docEntry" style="display:grid;gap:12px;margin-top:18px"><b>'+safeText(tx)+'</b>'+
       '<label>Clave de acceso del SRI<input name="key" type="text" inputmode="numeric" pattern="[0-9]{49}" maxlength="49" placeholder="49 dígitos" style="display:block;width:100%;padding:10px;margin-top:6px"></label>'+
       '<label>O selecciona el XML del comprobante<input type="file" name="xml" accept=".xml,application/xml,text/xml" style="display:block;max-width:100%;margin-top:6px"></label>'+
       '<small>El XML sirve para extraer la clave. ReVale contrasta el documento autorizado con el consumo.</small>'+
@@ -2057,10 +2065,10 @@ async function documentQueue(selectedTx){
           if(registerOnly&&release)throw Error('Verifica el documento antes de autorizar su entrega.');
           buttons.forEach(function(b){b.disabled=true;});note.textContent='Procesando comprobante…';
           var resp=await fetch(endpoint,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},
-            body:JSON.stringify({tx:tx,key:key,xml:file?await file.text():'',registerOnly:registerOnly,mixedPayment:form.elements.mixed.checked,release:release,requestedKind:requested||null})});
+            body:JSON.stringify({tx:tx,key:key,xml:file?await file.text():'',registerOnly:registerOnly,mixedPayment:form.elements.mixed.checked,release:release,requestedKind:requested||missingKind||null})});
           var result=await resp.json();if(!resp.ok)throw Error(result.error||'No fue posible registrar el documento.');
           note.textContent=result.released?'XML verificado y disponible para la empresa.':result.verified?'Verificado. El XML no se comparte.':'Clave registrada. Verificación pendiente.';
-          form.reset();
+          form.reset();refreshGapNotice();
         }catch(e){note.textContent=e.message;}finally{buttons.forEach(function(b){b.disabled=false;});}
       };
     }

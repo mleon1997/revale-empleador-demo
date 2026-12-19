@@ -277,7 +277,7 @@ return async function handler(req, res, transaction) {
       "merchant-users","invite-user","update-user",
       "bank-account","request-bank-account","merchant-terms","merchant-settlements","settlement-detail","report-withholding",
       "reversal-requests","request-reversal","resolve-reversal",
-      "transactions","reverse","consumption-document","invoice-match","create","status","invoice-recipient"
+      "transactions","reverse","consumption-document","invoice-gaps","invoice-match","create","status","invoice-recipient"
     ]);
     let principal = null;
     if (protectedActions.has(action)) {
@@ -912,6 +912,11 @@ return async function handler(req, res, transaction) {
       });
     }
 
+    if(action==='invoice-gaps'&&req.method==='GET'){
+      if(!requireRoles(['admin','supervisor']))return;
+      const {merchantGaps}=await import('../lib/revale-coverage.js');
+      return json(res,200,{ok:true,...await merchantGaps(sql,principal,req.query)});
+    }
     if(action==='consumption-document'&&['GET','POST'].includes(req.method)){
       if(!requireRoles(['admin','supervisor']))return;
       const {merchantDocs}=await import('../lib/revale-consumption-docs.js');

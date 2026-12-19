@@ -25,8 +25,14 @@ export default async function handler(req,res){
   if(req.method!=='GET'||!process.env.CRON_SECRET||provided.length!==expected.length||!timingSafeEqual(expected,provided))
     return res.status(401).json({ok:false});
   const sql=await getSql();
-  const result=await closeMonths(sql,process.env);
   const {retryMail}=await import('../lib/revale-mail-match.js');
-  await retryMail(sql,process.env);
-  return res.status(result.failed?503:200).json(result);
+  const {dailyCoverage}=await import('../lib/revale-coverage-daily.js');
+  // Do not let a failed mail retry or a failed monthly PDF suppress another job.
+  const retried=await retryMail(sql,process.env).then(()=>true,()=>false);
+  const [coverage,result]=await Promise.all([
+    dailyCoverage(sql,process.env).catch(()=>({error:true})),
+    closeMonths(sql,process.env).catch(()=>({failed:1}))
+  ]);
+  const failed=result.failed||!retried||coverage.error||coverage.failed;
+  return res.status(failed?503:200).json({...result,retried,coverage});
 }

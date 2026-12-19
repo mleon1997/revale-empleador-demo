@@ -318,6 +318,16 @@ export default async function handler(req,res,transaction){
     }
     const principal=await getAdminPrincipal(sql,req);
     if(!principal)return json(res,401,{ok:false,error:"Sesión requerida"});
+    if(action==='invoice-coverage'){
+      try{
+        const {manageCoverage}=await import('../lib/revale-coverage-admin.js');
+        const data=await manageCoverage(sql,principal,req.method,req.method==='GET'?req.query:req.body||{});
+        return json(res,200,{ok:true,...data});
+      }catch(error){
+        if([400,403,404,405,409,503].includes(error.status))return json(res,error.status,{ok:false,error:error.message});
+        return json(res,500,{ok:false,error:'No se pudo consultar la cobertura documental.'});
+      }
+    }
     if(action==='invoice-mail'){
       try{
         const {manageMail}=await import('../lib/revale-mail-admin.js');
