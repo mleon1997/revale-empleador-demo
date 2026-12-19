@@ -46,6 +46,7 @@ button,input{font:inherit}.hidden{display:none!important}.word{font-weight:950;l
     <div class="word">re<b>vale</b><div class="tag">Back Office</div></div>
     <div class="nav-title">Operaciones</div>
     <button id="navHome" class="nav active" onclick="showHome()">Inicio</button>
+    <button id="navMail" class="nav" onclick="showInvoiceMail()" style="display:none">Facturas por correo</button>
     <button id="navFunding" class="nav" onclick="showFunding()">Fondeos</button>
     <button id="navSettlements" class="nav" onclick="showSettlements()">Liquidaciones</button>
     <button id="navOnboarding" class="nav" onclick="showOnboarding()">Onboarding</button>
@@ -76,6 +77,7 @@ button,input{font:inherit}.hidden{display:none!important}.word{font-weight:950;l
       </div>
     </div>
 
+    <div id="mailScreen" class="content hidden"></div>
     <div id="fundingScreen" class="content hidden">
       <div class="head">
         <div><div class="eyebrow">Tesorería · fondos de terceros</div><h1>Fondeos.</h1><p>El dinero debe existir y estar conciliado antes de convertirse en saldo de un colaborador.</p></div>
@@ -201,13 +203,13 @@ const s={principal:null,overview:null,funding:[],settlements:[],withholdings:[],
 const q=id=>document.getElementById(id),money=n=>"$ "+Number(n||0).toFixed(2);
 function toast(m){const t=q("toast");t.textContent=m;t.classList.add("show");setTimeout(()=>t.classList.remove("show"),1800)}
 function esc(v){return String(v??"").replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#039;"}[m]))}
-function hide(){["homeScreen","fundingScreen","settlementsScreen","onboardingScreen","merchantsScreen","employersScreen","approvalsScreen","accountingScreen","auditScreen"].forEach(x=>q(x).classList.add("hidden"))}
-function nav(id){["navHome","navFunding","navSettlements","navOnboarding","navMerchants","navEmployers","navApprovals","navAccounting","navAudit"].forEach(x=>q(x).classList.remove("active"));q(id).classList.add("active")}
+function hide(){["homeScreen","mailScreen","fundingScreen","settlementsScreen","onboardingScreen","merchantsScreen","employersScreen","approvalsScreen","accountingScreen","auditScreen"].forEach(x=>q(x).classList.add("hidden"))}
+function nav(id){["navHome","navMail","navFunding","navSettlements","navOnboarding","navMerchants","navEmployers","navApprovals","navAccounting","navAudit"].forEach(x=>q(x).classList.remove("active"));q(id).classList.add("active")}
 async function api(action,opts={}){const r=await fetch("/api/admin?action="+encodeURIComponent(action),{cache:"no-store",...opts});const d=await r.json();if(!r.ok)throw new Error(d.error||"No se pudo completar");return d}
 function st(v){return v==="pending"?"<span class='status pending'>Pendiente</span>":v==="approved"||v==="allocated"||v==="verified"?"<span class='status ok'>"+esc(v)+"</span>":v==="rejected"||v==="cancelled"?"<span class='status no'>"+esc(v)+"</span>":"<span class='status neutral'>"+esc(v)+"</span>"}
-async function restore(){try{const r=await fetch("/api/admin-auth?action=session",{cache:"no-store"});if(!r.ok)return false;const d=await r.json();s.principal=d.principal;q("userName").textContent=d.principal.displayName;q("userRole").textContent=d.principal.role;q("login").classList.add("hidden");q("app").classList.remove("hidden");await loadAll();showHome();return true}catch(e){return false}}
+async function restore(){try{const r=await fetch("/api/admin-auth?action=session",{cache:"no-store"});if(!r.ok)return false;const d=await r.json();s.principal=d.principal;q('navMail').style.display=['superadmin','finance'].includes(s.principal.role)?'':'none';q("userName").textContent=d.principal.displayName;q("userRole").textContent=d.principal.role;q("login").classList.add("hidden");q("app").classList.remove("hidden");await loadAll();showHome();return true}catch(e){return false}}
 async function login(){const e=(q("email").value||"").trim().toLowerCase(),p=q("password").value||"",b=q("loginBtn");if(!e||!p){toast("Ingresa correo y contraseña");return}b.disabled=true;b.textContent="Ingresando…";try{const r=await fetch("/api/admin-auth?action=login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email:e,password:p})});const d=await r.json();if(!r.ok)throw new Error(d.error||"No pudimos ingresar");if(!await restore())throw new Error("No pudimos abrir la sesión")}catch(err){toast(err.message)}finally{b.disabled=false;b.textContent="Ingresar"}}
-async function logout(){try{await fetch("/api/admin-auth?action=logout",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"})}catch(e){}q("app").classList.add("hidden");q("login").classList.remove("hidden");q("password").value=""}
+async function logout(){s.principal=null;q('mailScreen').replaceChildren();try{await fetch("/api/admin-auth?action=logout",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"})}catch(e){}q("app").classList.add("hidden");q("login").classList.remove("hidden");q("password").value=""}
 async function loadAll(){const [o,f,st,bk,ba,m,e,gl,a,wh,cn,ap]=await Promise.all([api("overview"),api("funding-queue"),api("settlements"),api("branch-queue"),api("bank-queue"),api("merchants"),api("employers"),api("accounting"),api("audit"),api("withholdings"),api("credit-notes"),api("financial-approvals").catch(()=>({requests:[],policies:[],users:[],pending:0,actionable:0,myPermission:null}))]);s.overview=o;s.funding=f.items||[];s.settlements=st.items||[];s.branches=bk.items||[];s.banks=ba.items||[];s.merchants=m.items||[];s.employers=e.items||[];s.accounting=gl;s.audit=a.items||[];s.withholdings=wh.items||[];s.creditNotes=cn.items||[];s.approvals=ap;render();renderApprovals()}
 function settlementStatus(v){
   var map={closed:["Cerrada","neutral"],scheduled:["Pago programado","pending"],paid:["Pagada · por conciliar","pending"],reconciled:["Conciliada","ok"],failed:["Pago fallido","no"],cancelled:["Cancelada","no"],draft:["Borrador","neutral"]};
@@ -821,5 +823,6 @@ document.addEventListener("keydown",e=>{if(e.key==="Enter"&&!q("login").classLis
 (async function init(){const p=new URLSearchParams(location.search);if(p.get("demo")==="1"){q("demo").classList.remove("hidden");q("email").value="ops@demo.revale.app";q("password").value="ops-demo"}await restore()})();
 </script>
 <script src="/admin/transfer-reports.js?v=2"></script>
+<script src="/admin/invoice-mail.js?v=1"></script>
 </body>
 </html>

@@ -147,6 +147,43 @@
     if(state.view==='audit'&&state.data)render();
   }
   const auditMoney=v=>v==null?'Por conciliar':money(v/100);
+  function mailPanel(m){
+    if(!m)return '';
+    const outcome=m.events[0],ok=m.matched;
+    const cases={valid:'Factura por $12,50',mismatch:'Factura por $18,50',ambiguous:'Dos ventas iguales',missing:'Correo sin XML'};
+    const list=m.events.map(o=>`<li><span>${esc(cases[o.mode])}</span><strong class="${o.reason==='matched'?'mail-ok':o.reason==='duplicate'?'':'mail-warn'}">${esc(o.label)}</strong><time>${esc(dateTime(o.at))}</time></li>`).join('');
+    return `<section class="card mail-lab" id="mail-demo" aria-label="Simulación de facturas por correo">
+      <div class="mail-head"><div><div class="mail-kicker">DEMO · CORREO DE PRUEBA</div><h2>Conciliación por correo</h2></div>
+      ${m.events.length?'<button class="text-btn" type="button" data-mail="reset">Reiniciar ejemplo</button>':''}</div>
+      <p>Simula la copia que envía el restaurante. La demo usa facturas ficticias y una respuesta simulada del SRI. No envía correos.</p>
+      <div class="mail-ticket"><div><b>Bistró Central</b><small>Andrea Martínez · $12,50</small></div>
+       <div><b>Copia a ReVale</b><small>${esc(m.address)}</small></div>
+       <span class="badge ${ok?'':'wait'}">${ok?'XML incluido en el ZIP':'Falta la factura'}</span></div>
+      <div class="mail-actions"><button type="button" class="btn green" data-mail="valid">${ok?'Reenviar el mismo XML':'Simular recepción de factura'}</button>
+        <button type="button" class="btn light" data-mail="mismatch">Importe distinto</button>
+        <button type="button" class="btn light" data-mail="ambiguous">Dos ventas iguales</button>
+        <button type="button" class="btn light" data-mail="missing">Sin adjunto</button></div>
+      <p class="mail-note" role="status">${!outcome?'La factura de $12,50 completa el expediente de este mes.':outcome.reason==='matched'?'Conciliada con la compra de Andrea. Ya puedes descargar el expediente con las cuatro facturas.':outcome.reason==='duplicate'?'El XML ya estaba incluido. Se conserva una sola copia.':'ReVale revisará esta incidencia. Este correo no modificó el expediente.'}</p>
+      ${list?'<ul>'+list+'</ul>':''}</section>`;
+  }
+  async function simulateMail(btn){
+    const d=state.audit,version=sessionVersion,opts={...state.auditOpts};
+    if(!d?.mail||opts.source!=='example')return;
+    const old=btn.closest('.mail-lab');
+    old.querySelectorAll('button').forEach(el=>el.disabled=true);
+    old.querySelector('.mail-note').textContent='Procesando el ejemplo…';
+    try{
+      const result=await post('audit-mail',{source:opts.source,month:opts.month,mode:btn.dataset.mail});
+      if(version!==sessionVersion||state.audit!==d||state.view!=='audit')return;
+      await loadAudit({filter:'all'});
+      if(version===sessionVersion&&state.view==='audit'&&state.audit?.mail&&state.auditOpts.month===opts.month){
+        $('mail-demo')?.scrollIntoView({block:'center'});toast(result.message||'Ejemplo reiniciado');
+      }
+    }catch(e){
+      if(old.isConnected){old.querySelectorAll('button').forEach(el=>el.disabled=false);old.querySelector('.mail-note').textContent=e.message;}
+      if(e.status===401)handleError(e);
+    }
+  }
   function auditView(){
     if(!auditAllowed())return notice('Solo Administración y Finanzas pueden descargar respaldos.',true);
     const q=periodOptions(),d=state.audit,v=d?.totals,example=q.source==='example',own=q.source==='simulation';
@@ -161,7 +198,7 @@
       <div class="audit-result" role="status" id="au-result"></div>`;
     if(!d)return head+control+(state.auditError?notice(state.auditError,true):'<div class="card">Consultando el período…</div>');
     const measure=(k,x)=>`<div><small>${k}</small><strong class="money">${auditMoney(x)}</strong></div>`;
-    const message=example?'Ejemplo con datos ficticios. El ZIP incluye dos certificados del pedido, la orden, un informe mensual, el Excel, tres facturas XML de muestra y una nota de crédito.':
+    const message=example?'El expediente de muestra incluye la orden, los dos certificados del pedido, el informe mensual, el anexo y los XML disponibles.':
       own?'Tus recargas simuladas no generan compras. Usa «Ejemplo con consumos» para probar facturas y devoluciones.':
       d.sample?'Entorno de prueba. Los archivos no tienen validez contable.':'Solo se adjuntan XML cuya entrega está habilitada. El informe no sustituye comprobantes fiscales.';
     const label=d.open?'Corte provisional':'Mes cerrado';
@@ -169,7 +206,7 @@
     const selector=`<select id="au-filter" aria-label="Filtrar documentos">${option('all','Todos los documentos',q.filter)}${option('pending','Por verificar',q.filter)}${option('missing','Sin XML adjunto',q.filter)}${option('notes','Notas de crédito',q.filter)}</select>`;
     const row=(r,i)=>`<div class="audit-row"><div><b>${esc(r.merchant)}</b><small>${esc(r.label)} · ${esc(r.number||'Sin número')}</small><small>${esc(r.tx)}</small></div>
       <div><b class="money">${auditMoney(r.amount)}</b><small>${esc(r.date)}</small></div>
-      <div><span class="badge ${r.verified?'':'wait'}">${esc(r.status)}</span><small>${r.available?'XML incluido':r.verified?'Sin autorización de entrega':'XML no disponible'}</small></div>
+      <div><span class="badge ${r.verified?'':'wait'}">${esc(r.status)}</span><small>${r.via==='mail'?'Por correo · ':''}${r.available?'XML incluido':r.verified?'Sin autorización de entrega':'XML no disponible'}</small></div>
       <div>${r.available?'<b class="au-ready">Incluido en ZIP</b>':r.requested?'<span>Solicitado</span>':`<button type="button" class="btn light" data-ask-doc="${i}">${d.sample?'Simular solicitud':'Solicitar XML'}</button>`}</div></div>`;
     return head+control+`<div class="au-info">${icon('info')}<span>${esc(message)}</span></div>
       <div class="au-grid"><section class="au-summary"><div class="au-head"><span>Consumos netos · USD</span><span>${label}</span></div>
@@ -182,6 +219,7 @@
        <p>${v.attached} XML ${v.attached===1?'incluido':'incluidos'} · ${v.orders} ${v.orders===1?'pedido':'pedidos'} del período</p></section></div>
       ${v.initial==null?notice('Hay movimientos sin conciliar. El informe omite los saldos que no se pueden determinar.',true):''}
       <div class="au-files">${btn('pdf',d.open?'Informe provisional en PDF':'Certificado mensual en PDF')}${btn('xlsx','Anexo individual en Excel')}</div>
+      ${mailPanel(d.mail)}
       <section class="card au-list"><div class="au-head"><h2>Facturas y notas de crédito</h2>${selector}</div>
       <p>Este filtro solo cambia la lista. Las descargas incluyen el mes completo.</p>
       ${d.documents.map(row).join('')||'<div class="au-none">No hay documentos para esta selección.</div>'}
@@ -826,6 +864,7 @@
   ].map(([title,copy])=>`<details class="help-details"><summary>${title}</summary><p>${copy}</p></details>`).join('')}`);}
   async function logout(){await request('/api/employer-auth?action=logout',{method:'POST',body:'{}'});sessionVersion++;resetAudit();state.data=null;state.report=null;state.request=null;state.search='';state.employeeFilter='all';state.employeeProgram='';state.employeeAccess='all';state.onboarding=null;state.fundingFilter='all';state.reportFilter={};state.view='home';state.team=null;state.inbox=null;state.approvalFilter='pending';close();history.replaceState(null,'',location.pathname);renderLogin();}
   document.addEventListener('click',async event=>{const b=event.target.closest('button');if(!b||b.disabled)return;try{
+    if(b.dataset.mail)return await simulateMail(b);
     if(b.dataset.pack)return await auditDownload(b);
     if(b.dataset.audit==='reload')return await loadAudit({month:$('au-month').value});
     if(b.dataset.auPage!=null)return await loadAudit({page:Number(b.dataset.auPage)});

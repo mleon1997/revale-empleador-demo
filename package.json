@@ -5,7 +5,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test:employer": "REVALE_MODE=demo node --test tests/employer.test.mjs tests/bulk-funding.test.mjs tests/onboarding.test.mjs tests/governance.test.mjs tests/transfer-reports.test.mjs tests/payment-order.test.mjs tests/demo-orders.test.mjs tests/certificates.test.mjs tests/audit.test.mjs",
+    "test:employer": "REVALE_MODE=demo node --test tests/employer.test.mjs tests/bulk-funding.test.mjs tests/onboarding.test.mjs tests/governance.test.mjs tests/transfer-reports.test.mjs tests/payment-order.test.mjs tests/demo-orders.test.mjs tests/certificates.test.mjs tests/audit.test.mjs tests/mail.test.mjs",
     "test:security": "REVALE_MODE=demo node --test tests/security.test.mjs tests/redemption.test.mjs",
     "test:settlements": "REVALE_MODE=demo node --test tests/settlements.test.mjs",
     "test:restore": "node tests/restore-drill.mjs"
@@ -21,10 +21,12 @@
     "lucide-react": "^0.513.0",
     "node-forge": "1.4.5",
     "pdf-lib": "1.17.1",
+    "postal-mime": "2.7.6",
     "qrcode-generator": "2.0.4",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
-    "saxes": "5.0.1"
+    "saxes": "5.0.1",
+    "standardwebhooks": "1.1.1"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.5.8",

@@ -1538,6 +1538,11 @@ body.role-admin .operations-grid{display:none!important}
     <dt>Correo electrónico</dt><dd id="billingEmail"></dd>
     <dt>Teléfono</dt><dd id="billingPhone"></dd>
   </dl>
+  <div id="billingCC" hidden style="overflow-wrap:anywhere;margin-top:12px">
+    <strong>Copia del XML a ReVale</strong>
+    <p>Mantén el correo del cliente y agrega en CC esta dirección exclusiva del cobro.</p>
+    <p id="billingAlias"></p><button type="button" class="btn btn-secondary" id="copyAlias">Copiar dirección</button>
+  </div>
   <p id="billingStatus" role="status"></p>
   <div class="modal-actions">
     <button type="button" id="billingCopy" class="btn btn-secondary" hidden>Copiar cédula</button>
@@ -1848,6 +1853,8 @@ async function approve(charge){
 }
 var billingRequest = null;
 function clearBillingFields(){
+  q("billingCC").hidden=true;
+  q("billingAlias").textContent="";
   q("billingFields").hidden=true;
   for(const id of ["billingName","billingId","billingAddress","billingEmail","billingPhone"])q(id).textContent="";
   q("billingCopy").hidden=true;
@@ -1880,6 +1887,10 @@ async function showInvoiceRecipient(tx){
     q("billingEmail").textContent=data.email || "Solicita el correo al cliente";
     q("billingPhone").textContent=data.phone || "Solicita el teléfono al cliente";
     q("billingFields").hidden=false;
+    if(data.invoiceCopy){
+      q("billingAlias").textContent=data.invoiceCopy;
+      q("billingCC").hidden=false;
+    }
     q("billingCopy").hidden=!data.cedula;
     q("billingStatus").textContent=data.source==="profile" ? "Consumo anterior. Se muestran los datos disponibles actualmente en el perfil." : "";
   }catch(error){
@@ -1895,6 +1906,13 @@ q("billingDialog").addEventListener("close",function(){
   delete this.dataset.tx;
   clearBillingFields();
 });
+q("copyAlias").onclick=async function(){
+  const request=billingRequest;
+  try{
+    await navigator.clipboard.writeText(q("billingAlias").textContent);
+    if(request===billingRequest)q("billingStatus").textContent="Dirección de copia para ReVale copiada.";
+  }catch{if(request===billingRequest)q("billingStatus").textContent="Selecciona y copia la dirección de ReVale.";}
+};
 q("billingRetry").onclick=function(){showInvoiceRecipient(q("billingDialog").dataset.tx);};
 q("billingCopy").onclick=async function(){
   var request=billingRequest;
@@ -2012,6 +2030,12 @@ async function documentQueue(selectedTx){
     if(!panel.isConnected)return;
     if(data.sample){panel.textContent='La demo usa XML ficticios. Puedes revisarlos en ReVale Empresas, en Respaldo documental.';return;}
     panel.innerHTML='<p>Selecciona una solicitud o abre un movimiento para registrar su factura o nota de crédito.</p><div id="docQueue" style="max-height:175px;overflow:auto"></div><div id="docEditor"></div>';
+    if(data.copyAddress){
+      const hint=document.createElement('p');
+      hint.style.overflowWrap='anywhere';
+      hint.textContent='Para enviar las facturas de consumos ReVale, agrega en copia del XML a '+data.copyAddress+'. Si hay dos ventas iguales, usa la dirección que aparece en cada cobro.';
+      panel.prepend(hint);
+    }
     var editor=q('docEditor');
     function edit(tx,requested){
       editor.innerHTML='<form id="docEntry" style="display:grid;gap:12px;margin-top:18px"><b>'+safeText(tx)+'</b>'+
