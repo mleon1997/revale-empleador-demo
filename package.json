@@ -5,17 +5,22 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test:employer": "REVALE_MODE=demo node --test tests/employer.test.mjs tests/bulk-funding.test.mjs tests/onboarding.test.mjs tests/governance.test.mjs tests/transfer-reports.test.mjs tests/payment-order.test.mjs tests/demo-orders.test.mjs",
+    "test:employer": "REVALE_MODE=demo node --test tests/employer.test.mjs tests/bulk-funding.test.mjs tests/onboarding.test.mjs tests/governance.test.mjs tests/transfer-reports.test.mjs tests/payment-order.test.mjs tests/demo-orders.test.mjs tests/certificates.test.mjs",
     "test:security": "REVALE_MODE=demo node --test tests/security.test.mjs tests/redemption.test.mjs",
     "test:settlements": "REVALE_MODE=demo node --test tests/settlements.test.mjs",
     "test:restore": "node tests/restore-drill.mjs"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.0",
+    "@signpdf/placeholder-pdf-lib": "4.1.0",
+    "@signpdf/signer-p12": "4.1.0",
+    "@signpdf/signpdf": "4.1.0",
     "exceljs": "^4.4.0",
     "jsqr": "1.4.0",
     "lucide-react": "^0.513.0",
+    "node-forge": "1.4.5",
     "pdf-lib": "1.17.1",
+    "qrcode-generator": "2.0.4",
     "react": "^18.2.0",
     "react-dom": "^18.2.0"
   },
