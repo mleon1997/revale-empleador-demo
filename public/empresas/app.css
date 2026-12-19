@@ -23,3 +23,66 @@ body:has(dialog[open]){overflow:hidden}.funding-footer{position:sticky;bottom:-2
 .btn.confirm-removal{background:#8e302c;color:#fff}
 
 .transfer-panel{border:1px solid var(--line);border-radius:15px;padding:18px;margin:18px 0;background:#f6f8f1}.transfer-panel h3{margin:0 0 5px}.transfer-panel>p,.transfer-item small{font-size:13px;color:#535b55}.transfer-panel>.btn{margin-top:10px}.transfer-item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}.transfer-item small{display:block;margin:4px 0}.transfer-item a{flex-shrink:0}.transfer-panel .notice{margin:8px 0}@media(max-width:560px){.transfer-item{align-items:start;flex-direction:column}}
+
+/* Recargas por archivo */
+.page-actions:has([data-action="fund-bulk"]){flex-wrap:wrap;justify-content:flex-end}
+#bonus-form .template-link{width:100%;color:var(--forest);margin-bottom:10px}
+#bonus-form .template-link[aria-busy]{cursor:progress}
+#bonus-upload{position:relative}
+#bonus-upload:focus-within{outline:3px solid var(--green)}
+#bonus-upload input[type="file"]{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+#bonus-upload b{overflow-wrap:anywhere;max-width:100%}
+#bonus-form .form-grid>*{min-width:0}
+#bonus-form .upload-box{grid-template-columns:minmax(0,1fr);cursor:pointer;padding:20px}
+#bonus-form .upload-box:hover{border-color:#238051}
+.bonus-guide{font-size:13px;line-height:1.6;color:#546258;margin:12px 0 18px;overflow-wrap:anywhere}
+#bonus-errors ul{max-height:180px;overflow:auto;padding-left:20px;margin:8px 0 0}
+#bonus-errors li{padding:3px 0}
+#funding-review .review-heading>div,.review-roster .detail-row>span{min-width:0;overflow-wrap:anywhere}
+#funding-review .review-roster .money{white-space:nowrap}
+#funding-review .search{width:100%;max-width:none}
+@media(max-width:760px){
+  .page-actions:has([data-action="fund-bulk"]){justify-content:flex-start}
+  .page-actions [data-action="fund-repeat-last"]{order:3}
+  dialog:has(#bonus-form,#funding-review) .stepper{gap:5px;justify-content:space-between}
+  dialog:has(#bonus-form,#funding-review) .stepper span{display:flex;align-items:center;gap:4px}
+  dialog:has(#bonus-form,#funding-review) .stepper b{flex:none;margin:0}
+  #bonus-form .template-link span{width:100%;text-align:left}
+  #funding-review .detail-total{flex-wrap:wrap}
+  dialog:has(#bonus-form,#funding-review){padding:18px 20px}
+  dialog:has(#bonus-form,#funding-review) .stepper{margin:14px 0 17px}
+  #bonus-form .form-grid{gap:10px}
+  #bonus-form .template-link{margin:12px 0;padding:12px 14px;gap:6px}
+  #bonus-form .upload-box{gap:6px;padding:12px}
+  #bonus-form .form-actions,#funding-review .form-actions{position:sticky;bottom:-18px;background:white;padding:12px 0 18px;margin:12px 0 -18px;border-top:1px solid var(--line)}
+  #bonus-form .form-actions .btn,#funding-review .form-actions .btn{font-size:11px;padding:10px}
+}
+
+/* Funding orders stay inside the existing recarga detail on desktop and mobile. */
+.pay-order{margin:16px 0 20px;border:1px solid #d3e8d6;border-radius:18px;padding:20px;background:#f6fbf6;overflow-wrap:anywhere}
+.pay-order h3{display:flex;align-items:center;gap:9px;font-size:16px;line-height:1.4;color:var(--forest);margin:0}
+.pay-order .icon{flex:none}
+.pay-order p,.pay-result{font-size:13px;line-height:1.55;color:#43564a;margin:14px 0}
+.pay-result{margin:10px 0 0;color:var(--forest)}
+.pay-result:empty{display:none}
+.pay-result textarea{margin-top:8px;width:100%;resize:vertical;padding:10px;font:inherit;color:inherit}
+.pay-order.hold{background:#fff9e8;border-color:#efe4c6}
+.pay-order.hold h3,.pay-order.hold p{color:#64471f}
+.pay-order.hold .btn:disabled{opacity:1;color:#727265;border:1px solid #e3e0d8;background:#f6f4ec}
+.pay-due{display:flex;justify-content:space-between;align-items:center;background:var(--navy);border-radius:13px;margin:-9px -9px 19px;padding:16px 18px;gap:9px}
+.pay-due span{display:block;font-size:12px;color:#c9f0d7;margin-bottom:5px}
+.pay-due strong{font:700 18px/1.2 'Manrope',sans-serif;letter-spacing:-.3px;color:white;font-variant-numeric:tabular-nums}
+.pay-due>div:last-child{text-align:right}
+.pay-bank{margin-top:10px}
+.pay-bank .detail-row{font-size:13px;padding:7px 0;gap:14px}
+.pay-bank .detail-row>span{color:#46564b}
+.pay-bank .detail-row b{max-width:62%;user-select:all}
+.pay-buttons{display:flex;gap:10px;flex-wrap:wrap}
+.pay-buttons button{flex:1 1 180px;white-space:normal;line-height:1.2;min-height:46px;height:auto;padding:12px}
+@media(max-width:520px){
+ .pay-order{padding:14px}
+ .pay-due{margin:-6px -6px 14px;align-items:flex-start;flex-direction:column;padding:14px;gap:12px}
+ .pay-due>div:last-child{text-align:left}
+ .pay-order h3{font-size:14px}
+ .pay-buttons button{flex-basis:100%}
+}

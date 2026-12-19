@@ -13,7 +13,7 @@ async function loadTransferQueue(offset=0){
     if(offset&&!d.reports.length)return loadTransferQueue(Math.max(0,offset-25));
     transferOffset=offset;
     for(const r of d.reports){
-      const tr=document.createElement('tr');for(const value of [r.employer_name,r.external_reference||r.funding_batch_id,r.transferred_on,r.operation,money(r.amount)]){
+      const tr=document.createElement('tr');for(const value of [r.employer_name,[r.payment_reference,r.external_reference].filter(Boolean).join(" · ")||r.funding_batch_id,r.transferred_on,r.operation,money(r.amount)]){
         const td=tr.insertCell();td.textContent=value;
       }
       const td=tr.insertCell(),link=document.createElement('a');link.className='btn secondary';link.textContent='Comprobante';link.download='';link.href='/api/admin?'+new URLSearchParams({action:'transfer-proof',id:r.id});td.append(link);

@@ -3,6 +3,7 @@ import { getSql } from "../lib/revale-db.js";
 import { assertSameOrigin } from '../lib/revale-security.js';
 import { financialResponse } from '../lib/revale-financial-transaction.js';
 import { operationalHealth } from '../lib/revale-operational-health.js';
+import { paymentReference } from '../lib/revale-payment-reference.js';
 import { ensureEmployerGovernanceSchema, companyApprovalGuard, companyFundingApproved } from '../lib/revale-employer-governance.js';
 import { getAdminPrincipal, roleAllowed } from "../lib/revale-auth.js";
 import {
@@ -1525,7 +1526,7 @@ export default async function handler(req,res,transaction){
       const rows=await sql.query(
         `SELECT
            fb.id,fb.employer_id,e.name AS employer_name,fb.program_id,bp.name AS program_name,
-           fb.external_reference,fb.amount::float8 AS amount,fb.currency,fb.status,fb.received_at,fb.created_at,
+           fb.external_reference,${paymentReference()} AS payment_reference,fb.amount::float8 AS amount,fb.currency,fb.status,fb.received_at,fb.created_at,
            (SELECT status FROM revale.employer_funding_approvals WHERE funding_batch_id=fb.id) AS company_approval_status,
            ${companyApprovalGuard('fb')} AS company_approved,
            COUNT(fbi.id)::int AS employee_count,
