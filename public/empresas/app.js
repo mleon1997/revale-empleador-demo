@@ -34,6 +34,7 @@
     receipt:'<path d="M5 3v18l3-2 4 2 4-2 3 2V3l-3 2-4-2-4 2ZM9 9h6m-6 4h6m-6 4h3"/>',
     logout:'<path d="M9 4H4v16h5m6-4 4-4-4-4M8 12h11"/>',
     camera:'<path d="M4 6h4l2-3h4l2 3h4v15H4Z"/><circle cx="12" cy="13" r="4"/>',
+    spreadsheet:'<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 9h18M3 15h18M10 9v12"/>',
     download:'<path d="M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4"/>',
     refresh:'<path d="M20 8a9 9 0 0 0-16 0m16-5v5h-5M4 16a9 9 0 0 0 16 0M4 21v-5h5"/>',
     mail:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 6 9 7 9-7"/>',
@@ -65,6 +66,11 @@
   function handleError(error){if(error.status===401){sessionVersion++;state.data=null;state.request=null;close();renderLogin('Tu sesión terminó. Ingresa nuevamente.');return;}toast(error.message);}
   function show(title,html,wide=false){const d=$('sheet');d.classList.toggle('wide',wide);d.innerHTML=`<div class="sheet-head"><h2 id="sheet-title">${esc(title)}</h2><button class="round" data-action="close" aria-label="Cerrar">${icon('close')}</button></div>${html}`;if(!d.open)d.showModal();}
   function close(){$('sheet').close();}
+  // Discard the workbook and the review handlers when the dialog closes, including Escape.
+  $('sheet').addEventListener('close',()=>{
+    const dialog=$('sheet');
+    if (!dialog.open && dialog.querySelector('#bonus-form,#funding-review')) dialog.replaceChildren();
+  });
   function formError(error){if(error.status===401)return handleError(error);if($('form-error')){$('form-error').textContent=error.message;$('form-error').classList.remove('hidden');$('form-error').scrollIntoView({block:'nearest'});}else handleError(error);}
   async function submit(form,work){if(form.dataset.busy)return;form.dataset.busy='1';const button=form.querySelector('[type="submit"]');const before=button.innerHTML;button.disabled=true;button.setAttribute('aria-busy','true');button.textContent='Guardando…';try{await work();}catch(e){formError(e);}finally{delete form.dataset.busy;if(button.isConnected){button.disabled=false;button.removeAttribute('aria-busy');button.innerHTML=before;}}}
   const formErrorSlot='<div id="form-error" class="error hidden" role="alert"></div>';
@@ -104,8 +110,9 @@
   function employeeRows(){const rows=filteredEmployees();return rows.length?rows.map(e=>`<tr><td><div class="person"><span class="avatar">${esc(initials(e.first_name,e.last_name))}</span><div><button class="person-name" data-employee="${esc(e.enrollment_id)}">${esc(e.first_name+' '+e.last_name)}</button><small>${esc(e.email)}</small></div></div></td><td data-label="Beneficio">${esc(e.program_name)}</td><td data-label="Acceso">${e.status==='ended'?'—':badge(e.access_status)}</td><td data-label="Estado">${badge(e.status)}</td><td data-label="Saldo" class="right"><span class="money">${e.balance===null?'—':money(e.balance)}</span></td><td><button class="round" data-employee="${esc(e.enrollment_id)}" aria-label="Ver ${esc(e.first_name+' '+e.last_name)}">${icon('chevron')}</button></td></tr>`).join(''):`<tr><td class="empty-cell" colspan="6">${empty('No encontramos colaboradores.','Prueba con otro nombre, correo o filtro.','team')}</td></tr>`;}
   function employeesView(){const d=state.data;return pageHead('TU GENTE','Un equipo. Muchos buenos momentos.','Incorpora a tu equipo y acompaña sus primeros buenos momentos.',state.data.capabilities.manageEmployees?`<button class="btn light" data-action="employee-import">${icon('download')}Importar equipo</button><button class="btn green" data-action="employee-new">${icon('plus')}Añadir colaborador</button>`:'')+`<div class="toolbar"><div class="toolbar-left"><label class="search">${icon('search')}<input type="search" id="employee-search" aria-label="Buscar colaborador" placeholder="Nombre, correo o identificación" value="${esc(state.search)}"></label><select id="employee-program" class="filter-select" aria-label="Filtrar por beneficio"><option value="">Todos los beneficios</option>${d.programs.map(p=>`<option value="${esc(p.id)}" ${state.employeeProgram===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select><select id="employee-access" class="filter-select" aria-label="Filtrar por acceso">${[['all','Todos los accesos'],['pending','Pendientes de activar'],['activated','Cuentas activadas'],['expired','Invitaciones vencidas']].map(([v,n])=>`<option value="${v}" ${state.employeeAccess===v?'selected':''}>${n}</option>`).join('')}</select></div><button class="btn light" data-action="export-employees">${icon('download')}Exportar</button></div><div class="chip-row">${[['all','Equipo actual'],['active','Activos'],['suspended','Pausados'],['ended','Finalizados']].map(([v,n])=>`<button class="chip ${state.employeeFilter===v?'active':''}" data-employee-filter="${v}" aria-pressed="${state.employeeFilter===v}">${n}<small>${d.employees.filter(e=>matchesEmployeeStatus(e,v)).length}</small></button>`).join('')}</div><section class="card table-card"><div class="table-scroll mobile-cards"><table class="table"><thead><tr><th>Colaborador</th><th>Beneficio</th><th>Acceso</th><th>Estado</th><th class="right">Saldo individual</th><th></th></tr></thead><tbody id="employee-rows">${employeeRows()}</tbody></table></div><div class="table-foot"><span id="employee-count">${filteredEmployees().length} vinculaciones</span><span>Los cambios quedan registrados.</span></div></section><p class="balance-footnote">El saldo corresponde a la cuenta individual del colaborador. Las recargas dependen de su elegibilidad vigente; una pausa conserva el historial y el saldo.</p>`;}
   function programsView(){return pageHead('BIENESTAR CON PROPÓSITO','Beneficios que se sienten.','Define las condiciones que hacen de ReVale un beneficio para tu equipo.')+`<div class="program-grid">${state.data.programs.map(p=>`<section class="card program-card"><div class="row between"><span class="benefit-symbol">${icon('fork')}</span>${badge(p.active?'active':'ended')}</div><h2>${esc(p.name)}</h2><p class="muted">Una buena mesa también es parte del bienestar.</p><div class="program-price money">${money(p.allocation_amount)} <small>/ colaborador</small></div><div class="program-facts"><div><span>Frecuencia de referencia</span><b>${esc(frequency[p.allocation_frequency])}</b></div><div><span>Colaboradores activos</span><b>${Number(p.active_employees)}</b></div><div><span>Política configurada</span><b>${esc(rollover[p.rollover_policy])}</b></div><div><span>Vigencia</span><b>${p.valid_until?esc(day(p.valid_until)):'Sin fecha final'}</b></div></div><div class="program-buttons">${state.data.capabilities.manageBenefits?`<button class="btn light" data-program="${esc(p.id)}">${icon('gift')}Configurar beneficio</button>`:''}<button class="text-btn" data-rules="${esc(p.id)}">Reglas de uso ${icon('arrow')}</button></div></section>`).join('')}<section class="program-help"><div>${icon('shield')}<h3>Las reglas claras<br>hacen todo más fácil.</h3><p>Define cuánto pueden consumir y en qué restaurantes. ReVale valida las reglas antes de aprobar cada pago.</p><button class="text-btn" data-action="help">Así funciona ${icon('arrow')}</button></div></section></div><div class="section-gap">${notice('El monto y la frecuencia sirven para preparar tus recargas. La acreditación se realiza después de verificar los fondos y completar la aprobación de ReVale.')}</div>`;}
-  function fundingRows(){const rows=state.data.fundingList.funding.filter(f=>state.fundingFilter==='all'||f.progress===state.fundingFilter||(f.status===state.fundingFilter&&!['company_pending','company_rejected','company_cancelled'].includes(f.progress)));return rows.length?rows.map(f=>`<tr><td><button class="ref" data-funding="${esc(f.id)}">${esc(f.external_reference||'Recarga de beneficios')}</button><small>${esc(day(f.created_at))} · ${Number(f.employee_count)} colaboradores</small></td><td class="optional">${esc(f.program_name)}</td><td data-label="Solicitado" class="right"><span class="money">${money(f.amount)}</span></td><td data-label="Recibido neto" class="right"><span class="money">${money(f.cash_net)}</span></td><td data-label="Acreditado" class="right"><span class="money">${money(f.allocated_amount)}</span></td><td data-label="Estado">${badge(f.progress||f.status)}</td></tr>`).join(''):`<tr><td colspan="6" class="empty-cell">${empty('El próximo buen momento empieza contigo.',state.data.fundingList.funding.length?'No hay recargas con este estado.':'Prepara tu primera recarga y sigue su avance hasta la acreditación.','wallet',state.data.fundingList.funding.length?'':requestButton('Preparar primera recarga'))}</td></tr>`;}
-  function fundingView(){const f=state.data.funding;return pageHead('FONDOS PARA TU EQUIPO','Recarga. Acompaña. Repite.','Cada paso visible, desde tu solicitud hasta el saldo de tus colaboradores.',`${state.data.capabilities.requestFunding&&state.data.fundingList.funding.some(b=>b.status!=='cancelled')?'<button class="btn light" data-action="fund-repeat-last">'+icon('history')+'Repetir última recarga</button>':''}${requestButton()}`)+`<div class="metric-grid">${metric('Fondos recibidos',money(f.cash_received),'Transferencias verificadas por ReVale.','bank')}${metric('Fondos acreditados',money(f.allocated_funding),'Asignados mediante solicitudes de recarga.','check')}${metric('Por acreditar',money(f.unallocated_cash),'Fondos recibidos, netos de devoluciones.','wallet')}</div><div class="chip-row">${[['all','Todas'],['company_pending','En aprobación'],['pending','Por transferir'],['received','Por acreditar'],['allocated','Acreditadas'],['company_rejected','Rechazadas'],['company_cancelled','Retiradas'],['cancelled','Canceladas']].map(([v,n])=>`<button class="chip ${state.fundingFilter===v?'active':''}" data-funding-filter="${v}" aria-pressed="${state.fundingFilter===v}">${n}</button>`).join('')}</div><section class="card table-card"><div class="table-scroll mobile-cards"><table class="table"><thead><tr><th>Recarga</th><th>Beneficio</th><th class="right">Solicitado</th><th class="right">Recibido neto</th><th class="right">Acreditado</th><th>Estado</th></tr></thead><tbody>${fundingRows()}</tbody></table></div><div class="table-foot"><span>${state.data.fundingList.funding.length} solicitudes cargadas</span>${state.data.fundingList.hasMore?'<button class="text-btn" data-action="more-funding">Cargar más</button>':'<span>Historial de tu empresa</span>'}</div></section><div class="section-gap">${notice('Tu empresa aprueba la solicitud. Después, ReVale verifica los fondos y completa sus controles para acreditar el beneficio.')}</div>`;}
+  function fundingRows(){const rows=state.data.fundingList.funding.filter(f=>state.fundingFilter==='all'||f.progress===state.fundingFilter||(f.status===state.fundingFilter&&!['company_pending','company_rejected','company_cancelled'].includes(f.progress)));return rows.length?rows.map(f=>`<tr><td><button class="ref" data-funding="${esc(f.id)}">${esc(f.external_reference||'Recarga de beneficios')}</button><small>${esc(day(f.created_at))} · ${Number(f.employee_count)} ${Number(f.employee_count)===1?'colaborador':'colaboradores'}${f.excel_import?' · Excel':''}</small></td><td class="optional">${esc(f.program_name)}</td><td data-label="Solicitado" class="right"><span class="money">${money(f.amount)}</span></td><td data-label="Recibido neto" class="right"><span class="money">${money(f.cash_net)}</span></td><td data-label="Acreditado" class="right"><span class="money">${money(f.allocated_amount)}</span></td><td data-label="Estado">${badge(f.progress||f.status)}</td></tr>`).join(''):`<tr><td colspan="6" class="empty-cell">${empty('El próximo buen momento empieza contigo.',state.data.fundingList.funding.length?'No hay recargas con este estado.':'Prepara tu primera recarga y sigue su avance hasta la acreditación.','wallet',state.data.fundingList.funding.length?'':requestButton('Preparar primera recarga'))}</td></tr>`;}
+  const bulkButton=()=>state.data.capabilities.requestFunding?`<button type="button" class="btn light" data-action="fund-bulk">${icon('spreadsheet')}Carga masiva</button>`:'';
+  function fundingView(){const f=state.data.funding;return pageHead('FONDOS PARA TU EQUIPO','Recarga. Acompaña. Repite.','Cada paso visible, desde tu solicitud hasta el saldo de tus colaboradores.',`${bulkButton()}${state.data.capabilities.requestFunding&&state.data.fundingList.funding.some(b=>b.status!=='cancelled')?'<button class="btn light" data-action="fund-repeat-last">'+icon('history')+'Repetir última recarga</button>':''}${requestButton()}`)+`<div class="metric-grid">${metric('Fondos recibidos',money(f.cash_received),'Transferencias verificadas por ReVale.','bank')}${metric('Fondos acreditados',money(f.allocated_funding),'Asignados mediante solicitudes de recarga.','check')}${metric('Por acreditar',money(f.unallocated_cash),'Fondos recibidos, netos de devoluciones.','wallet')}</div><div class="chip-row">${[['all','Todas'],['company_pending','En aprobación'],['pending','Por transferir'],['received','Por acreditar'],['allocated','Acreditadas'],['company_rejected','Rechazadas'],['company_cancelled','Retiradas'],['cancelled','Canceladas']].map(([v,n])=>`<button class="chip ${state.fundingFilter===v?'active':''}" data-funding-filter="${v}" aria-pressed="${state.fundingFilter===v}">${n}</button>`).join('')}</div><section class="card table-card"><div class="table-scroll mobile-cards"><table class="table"><thead><tr><th>Recarga</th><th>Beneficio</th><th class="right">Solicitado</th><th class="right">Recibido neto</th><th class="right">Acreditado</th><th>Estado</th></tr></thead><tbody>${fundingRows()}</tbody></table></div><div class="table-foot"><span>${state.data.fundingList.funding.length} solicitudes cargadas</span>${state.data.fundingList.hasMore?'<button class="text-btn" data-action="more-funding">Cargar más</button>':'<span>Historial de tu empresa</span>'}</div></section><div class="section-gap">${notice('Tu empresa aprueba la solicitud. Después, ReVale verifica los fondos y completa sus controles para acreditar el beneficio.')}</div>`;}
   function reportRows(){const r=state.report;return r?.items.length?r.items.map(t=>`<tr><td><button class="ref" data-report="${esc(t.id)}">${esc(t.first_name+' '+t.last_name)}</button><small>${esc(dateTime(t.approved_at))}</small></td><td data-label="Restaurante">${esc(t.merchant_name)}<small>${esc(t.location_name||'')}</small></td><td class="optional">${esc(t.program_name)}</td><td data-label="Monto" class="right"><span class="money">${money(t.amount)}</span></td><td data-label="Estado">${badge(t.status)}</td><td data-label="Factura"><span class="badge ${t.invoice_status==='matched'?'':'wait'}">${t.invoice_status==='matched'?'Registrada':'Pendiente'}</span></td></tr>`).join(''):`<tr><td class="empty-cell" colspan="6">${empty('Este período está tranquilo.','No hay consumos registrados con estos filtros.','chart')}</td></tr>`;}
   function reportsView(){const r=state.report,d=state.data,q=Object.keys(state.reportFilter).length?state.reportFilter:d.period;return pageHead('INFORMACIÓN PARA DECIDIR','Todo claro, hasta el último consumo.','Consulta el uso de tus beneficios y descarga el detalle para tu equipo.')+`<form id="report-form" class="period-form"><label>Desde<input type="date" name="from" aria-label="Desde" required value="${esc(q.from)}"></label><label>Hasta<input type="date" name="to" aria-label="Hasta" required value="${esc(q.to)}"></label><label>Beneficio<select name="program_id" aria-label="Beneficio"><option value="">Todos los beneficios</option>${d.programs.map(p=>`<option value="${esc(p.id)}" ${q.program_id===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label><button class="btn" type="submit">Aplicar filtros</button><button class="btn light export" type="button" data-action="export-report" ${!r?.items.length||state.loading?'disabled':''}>${icon('download')}Exportar CSV</button></form><div id="report-content">${state.loading?'<div class="empty"><span class="spinner"></span><p>Cargando tus reportes…</p></div>':r?`<div class="metric-grid">${metric('Consumos netos',money(r.summary.spent),'Aprobados, excluyendo consumos devueltos.','fork')}${metric('Personas que lo disfrutaron',String(r.summary.participating_employees),'Colaboradores con consumos aprobados.','team')}${metric('Facturas pendientes',String(r.summary.invoices_pending),'Consumos aprobados sin factura registrada.','receipt')}</div><section class="card table-card"><div class="table-scroll mobile-cards"><table class="table"><thead><tr><th>Colaborador / fecha</th><th>Restaurante</th><th>Beneficio</th><th class="right">Monto</th><th>Consumo</th><th>Factura</th></tr></thead><tbody>${reportRows()}</tbody></table></div><div class="table-foot"><span>${r.items.length} de ${r.summary.total} consumos</span>${r.hasMore?'<button class="text-btn" data-action="more-report">Cargar más</button>':'<span>Hora de Ecuador</span>'}</div></section><p class="report-note">El período corresponde a la fecha de aprobación del consumo. Los consumos devueltos se muestran por trazabilidad y no suman al total neto. El estado “Registrada” indica que el comercio registró la factura; este reporte no la reemplaza.</p>`:empty('No pudimos cargar el reporte.','Usa Aplicar filtros para intentarlo otra vez.','refresh')}</div>`;}
   function view(){return state.view==='team'?teamView():state.view==='approvals'?approvalsView():state.view==='employees'?employeesView():state.view==='programs'?programsView():state.view==='funding'?fundingView():state.view==='reports'?reportsView():home();}
@@ -214,7 +221,7 @@
   }
   function fundingEditorRows(){const f=state.request,q=searchText($('fund-search')?.value||'');return f.people.filter(e=>searchText(e.first_name+' '+e.last_name+' '+e.department+' '+e.cost_center).includes(q)).map(e=>`<div class="fund-person"><label class="fund-select"><input type="checkbox" data-fund-person="${e.enrollment_id}" ${e.selected?'checked':''}><span class="avatar">${esc(initials(e.first_name,e.last_name))}</span><span><b>${esc(e.first_name+' '+e.last_name)}</b><small>${esc([e.department,e.cost_center].filter(Boolean).join(' · ')||e.email)}${e.access_status!=='activated'?' · Cuenta por activar':''}</small></span></label><label class="person-amount"><span>USD</span><input class="input money" type="number" min="0.01" max="1000000" step="0.01" inputmode="decimal" data-fund-amount="${e.enrollment_id}" aria-label="Monto para ${esc(e.first_name+' '+e.last_name)}" value="${esc(e.amount)}" ${e.selected?'':'disabled'}></label></div>`).join('')||empty('No hay colaboradores para esta selección.','Revisa su estado y fecha de inicio.','team');}
   function fundingTotal(){const selected=state.request.people.filter(e=>e.selected),total=selected.reduce((sum,e)=>sum+Math.round(Number(e.amount||0)*100),0)/100;$('fund-count').textContent=selected.length+' '+(selected.length===1?'colaborador seleccionado':'colaboradores seleccionados');$('fund-total').textContent=money(total);}
-  function fundingForm(){const f=state.request;if(!f)return;show('Buenos momentos en camino.',`${fundingStepper()}<p class="sheet-sub">Elige a tu equipo y ajusta el monto de cada persona.</p>${f.source_batch_id?notice('Estás repitiendo '+esc(f.source_reference)+'. '+(f.excluded?f.excluded+' personas ya no son elegibles. ':'')+'Las incorporaciones nuevas quedan sin seleccionar para que puedas revisarlas.'):''}<form id="funding-form"><div class="form-grid"><label class="form-field">Beneficio<select class="input" name="program_id" id="fund-program">${state.data.programs.filter(p=>p.active).map(p=>`<option value="${esc(p.id)}" ${p.id===f.program_id?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label><label class="form-field">Referencia de tu empresa<input class="input" name="external_reference" maxlength="120" required placeholder="Ej. Alimentación de noviembre" value="${esc(f.external_reference)}"></label></div><details class="common-amount"><summary>Ajustar un monto común para los seleccionados</summary><div class="amount-toolbar"><label class="form-field">Monto común (USD)<input class="input" id="fund-amount" type="number" min="0.01" max="1000000" step="0.01" inputmode="decimal" value="${Number(f.amount_per_employee||0)}"></label><button class="btn light" type="button" data-action="fund-apply-amount">Aplicar a seleccionados</button></div></details><div class="roster-tools"><label class="search">${icon('search')}<input id="fund-search" type="search" aria-label="Buscar en la recarga" placeholder="Nombre, departamento o centro de costo"></label><button class="text-btn" type="button" data-action="fund-select-all">Seleccionar todos</button><button class="text-btn" type="button" data-action="fund-select-none">Quitar todos</button></div><div id="fund-people" class="fund-roster">${fundingEditorRows()}</div><div class="funding-footer"><div class="detail-total"><span id="fund-count"></span><strong class="money" id="fund-total"></strong></div>${formErrorSlot}<div class="form-actions"><button class="btn light" type="button" data-action="close">Cancelar</button><button type="submit" class="btn">Revisar recarga ${icon('arrow')}</button></div></div></form>`,true);
+  function fundingForm(){const f=state.request;if(!f)return;show('Buenos momentos en camino.',`${fundingStepper()}<p class="sheet-sub">Elige a tu equipo y ajusta el monto de cada persona. <button type="button" class="text-btn" data-action="fund-bulk">Cargar desde Excel</button></p>${f.source_batch_id?notice('Estás repitiendo '+esc(f.source_reference)+'. '+(f.excluded?f.excluded+' personas ya no son elegibles. ':'')+'Las incorporaciones nuevas quedan sin seleccionar para que puedas revisarlas.'):''}<form id="funding-form"><div class="form-grid"><label class="form-field">Beneficio<select class="input" name="program_id" id="fund-program">${state.data.programs.filter(p=>p.active).map(p=>`<option value="${esc(p.id)}" ${p.id===f.program_id?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label><label class="form-field">Referencia de tu empresa<input class="input" name="external_reference" maxlength="120" required placeholder="Ej. Alimentación de noviembre" value="${esc(f.external_reference)}"></label></div><details class="common-amount"><summary>Ajustar un monto común para los seleccionados</summary><div class="amount-toolbar"><label class="form-field">Monto común (USD)<input class="input" id="fund-amount" type="number" min="0.01" max="1000000" step="0.01" inputmode="decimal" value="${Number(f.amount_per_employee||0)}"></label><button class="btn light" type="button" data-action="fund-apply-amount">Aplicar a seleccionados</button></div></details><div class="roster-tools"><label class="search">${icon('search')}<input id="fund-search" type="search" aria-label="Buscar en la recarga" placeholder="Nombre, departamento o centro de costo"></label><button class="text-btn" type="button" data-action="fund-select-all">Seleccionar todos</button><button class="text-btn" type="button" data-action="fund-select-none">Quitar todos</button></div><div id="fund-people" class="fund-roster">${fundingEditorRows()}</div><div class="funding-footer"><div class="detail-total"><span id="fund-count"></span><strong class="money" id="fund-total"></strong></div>${formErrorSlot}<div class="form-actions"><button class="btn light" type="button" data-action="close">Cancelar</button><button type="submit" class="btn">Revisar recarga ${icon('arrow')}</button></div></div></form>`,true);
     fundingTotal();
     $('fund-program').addEventListener('change',()=>{f.program_id=$('fund-program').value;f.people=fundingPeople(f.program_id);f.amount_per_employee=state.data.programs.find(p=>p.id===f.program_id).allocation_amount;f.external_reference=$('funding-form').elements.external_reference.value;delete f.source_batch_id;fundingForm();});
     $('fund-search').addEventListener('input',()=>{$('fund-people').innerHTML=fundingEditorRows();});
@@ -222,9 +229,182 @@
     $('fund-people').addEventListener('change',event=>{const el=event.target;if(el.dataset.fundPerson){f.people.find(e=>e.enrollment_id===el.dataset.fundPerson).selected=el.checked;$('fund-people').innerHTML=fundingEditorRows();fundingTotal();}});
     $('funding-form').addEventListener('submit',event=>{event.preventDefault();f.external_reference=event.target.elements.external_reference.value.trim();const people=f.people.filter(e=>e.selected);if(!people.length){formError(new Error('Selecciona al menos un colaborador.'));return;}if(people.some(e=>!Number.isFinite(Number(e.amount))||Number(e.amount)<=0||Number(e.amount)>1000000||Math.round(Number(e.amount)*100)!==Math.round(Number(e.amount)*10000)/100)){formError(new Error('Revisa los montos: deben ser positivos, con hasta dos decimales.'));return;}reviewFunding();});
   }
-  function reviewFunding(){const f=state.request,people=f.people.filter(e=>e.selected),program=state.data.programs.find(p=>p.id===f.program_id),total=people.reduce((sum,e)=>sum+Math.round(Number(e.amount)*100),0)/100,pending=people.filter(e=>e.access_status!=='activated').length;
-    show('Todo listo para revisar.',`${fundingStepper(true)}<p class="sheet-sub">Revisa el detalle que aprobarán tus compañeros de empresa.</p><form id="funding-review"><div class="review-heading"><span class="benefit-symbol">${icon('gift')}</span><div><b>${esc(program.name)}</b><p>${esc(f.external_reference)}</p></div></div><div class="detail-total"><span>${people.length} colaboradores · Total a solicitar</span><strong class="money">${money(total)}</strong></div><div class="review-roster">${people.map(e=>`<div class="detail-row"><span>${esc(e.first_name+' '+e.last_name)}<small>${esc(e.cost_center||e.department||'')}</small></span><b class="money">${money(e.amount)}</b></div>`).join('')}</div>${pending?notice(pending+' personas aún deben activar su acceso. Podrán usar el beneficio cuando completen la activación.',true):''}<div class="section-gap">${notice('Esta recarga requiere <b>'+ (total>state.data.policy.threshold?'2 aprobaciones independientes':'1 aprobación independiente')+'</b> dentro de tu empresa. Quien prepara no puede aprobar. Después, ReVale verifica los fondos y realiza la acreditación.')}</div>${formErrorSlot}<div class="form-actions"><button class="btn light" type="button" data-action="fund-back">Volver</button><button class="btn" type="submit">Solicitar aprobación ${icon('shield')}</button></div></form>`,true);
-    $('funding-review').addEventListener('submit',e=>{e.preventDefault();submit(e.target,async()=>{const d=await post('request-funding',{request_id:f.request_id,program_id:f.program_id,external_reference:f.external_reference,source_batch_id:f.source_batch_id,expected_employee_count:people.length,items:people.map(e=>({enrollment_id:e.enrollment_id,account_id:e.account_id,amount:Number(e.amount)}))});state.request=null;close();state.view='funding';history.replaceState(null,'','#funding');await loadAll();await showFunding(d.batch.id);toast(d.idempotent?'Esta solicitud ya estaba registrada.':'Solicitud enviada a aprobación de tu empresa.');});});
+  function bulkFunding(previous={}) {
+    if (!state.data.capabilities.requestFunding) return;
+    if (!state.data.programs.some(p=>p.active)) return toast('Activa un beneficio antes de cargar bonos.');
+    const context = sessionVersion;
+    show('Carga masiva de bonos', `${fundingStepper()}
+      <form id="bonus-form">
+        <div class="form-grid">${onboardingProgram(previous.program_id)}
+          <label class="form-field">Centro de costo<select class="input" name="cost_center"></select></label>
+        </div>
+        <button type="button" class="template-link" id="bonus-download">${icon('download')} Descargar plantilla Excel <span id="bonus-count"></span></button>
+        <p class="bonus-guide">Completa solo la columna <b>Monto (USD)</b>. Deja <b>0</b> para omitir a una persona sin borrar su fila. Usa valores con hasta dos decimales, sin fórmulas.</p>
+        <label class="upload-box" id="bonus-upload">${icon('spreadsheet')}
+          <b id="bonus-filename" aria-live="polite">Selecciona o arrastra tu plantilla de bonos</b>
+          <span>Excel (.xlsx) · hasta 5.000 personas · máximo 2 MB</span>
+          <input id="bonus-file" type="file" accept=".xlsx" aria-label="Seleccionar archivo Excel de bonos" required>
+        </label>
+        <label class="form-field">Referencia de tu empresa
+          <input class="input" name="external_reference" required maxlength="120" value="${esc(previous.external_reference)}" placeholder="Ej. Alimentación · enero 2027">
+          <small>Usa una referencia distinta para cada período. La verás en el historial de recargas.</small>
+        </label>
+        <div class="error hidden" id="bonus-errors" role="alert"></div>${formErrorSlot}
+        <div class="form-actions"><button class="btn light" type="button" data-action="close">Cancelar</button>
+          <button class="btn" type="submit">Revisar archivo ${icon('arrow')}</button></div>
+      </form>`,true);
+    $('sheet').scrollTop=0;
+    const form=$('bonus-form'), program=form.elements.program_id, center=form.elements.cost_center;
+    const download=$('bonus-download'), input=$('bonus-file'), issues=$('bonus-errors');
+    const filename=$('bonus-filename'), initialLabel=filename.textContent;
+    const current=()=>context===sessionVersion && form.isConnected && $('sheet').open;
+    const selection=()=>({program_id:program.value,cost_center:center.value});
+    function clearErrors() {
+      issues.classList.add('hidden');
+      $('form-error').classList.add('hidden');
+    }
+    function resetFile() {
+      input.value='';
+      filename.textContent=initialLabel;
+      clearErrors();
+      const count=eligibleFor(program.value).filter(e=>!center.value||e.cost_center===center.value).length;
+      $('bonus-count').textContent=count+' '+(count===1?'persona habilitada':'personas habilitadas');
+    }
+    function centers(selected='') {
+      const options=[...new Set(eligibleFor(program.value).map(e=>e.cost_center).filter(Boolean))].sort();
+      center.replaceChildren(new Option('Todos los centros',''),...options.map(c=>new Option(c,c,false,c===selected)));
+      resetFile();
+    }
+    centers(previous.cost_center);
+    program.onchange=()=>centers();
+    center.onchange=resetFile;
+    input.onchange=()=>{
+      clearErrors();
+      filename.textContent=input.files[0]?.name||initialLabel;
+    };
+    download.onclick=async()=>{
+      clearErrors();
+      const query=new URLSearchParams({action:'bonus-template',...selection()});
+      download.disabled=true;
+      download.setAttribute('aria-busy','true');
+      try {
+        const response=await fetch('/api/employer?'+query,{cache:'no-store',credentials:'same-origin'});
+        if (!response.ok) {
+          const message=(await response.json().catch(()=>({}))).error;
+          throw Object.assign(new Error(message||'No pudimos descargar la plantilla.'),{status:response.status});
+        }
+        const blob=await response.blob();
+        if (!current() || query.get('program_id')!==program.value || query.get('cost_center')!==center.value) return;
+        const link=document.createElement('a');
+        link.href=URL.createObjectURL(blob);
+        link.download='ReVale-Bonos.xlsx';
+        link.click();
+        setTimeout(()=>URL.revokeObjectURL(link.href),60000);
+      } catch(error) {
+        if (current()) formError(error);
+      } finally {
+        download.removeAttribute('aria-busy');
+        download.disabled=false;
+      }
+    };
+    form.onsubmit=event=>{
+      event.preventDefault();
+      submit(form,async()=>{
+        clearErrors();
+        const file=input.files[0], payload={...selection(),external_reference:form.elements.external_reference.value.trim()};
+        if (!file || !/\.xlsx$/i.test(file.name) || file.size>2000000) throw new Error('Selecciona un archivo .xlsx de hasta 2 MB.');
+        if (!payload.external_reference) throw new Error('Ingresa una referencia para la recarga.');
+        const controls=[program,center,input,form.elements.external_reference];
+        controls.forEach(el=>el.disabled=true);
+        try {
+          const content=await new Promise((resolve,reject)=>{
+            const reader=new FileReader();
+            reader.onload=()=>resolve(String(reader.result).split(',')[1]);
+            reader.onerror=()=>reject(new Error('No pudimos leer el archivo.'));
+            reader.readAsDataURL(file);
+          });
+          payload.file={name:file.name,content};
+          const preview=await post('preview-bonuses',payload);
+          if (!current()) return;
+          if (preview.errors.length) {
+            issues.innerHTML=`<b>Corrige el archivo y vuelve a subirlo. No se envió ninguna solicitud.</b>
+              <ul>${preview.errors.map(e=>`<li>Fila ${e.row} · ${esc(e.message)}</li>`).join('')}</ul>`;
+            issues.classList.remove('hidden');
+            issues.scrollIntoView({block:'nearest'});
+            return;
+          }
+          reviewFunding({payload,preview});
+        } catch(error) {
+          if (current()) throw error;
+        } finally {
+          controls.forEach(el=>el.disabled=false);
+        }
+      });
+    };
+  }
+  function reviewFunding(bulk=null) {
+    const f=bulk?bulk.payload:state.request;
+    const program=state.data.programs.find(p=>p.id===f.program_id);
+    const people=bulk?bulk.preview.rows:f.people.filter(e=>e.selected).map(e=>({
+      name:e.first_name+' '+e.last_name,center:e.cost_center||e.department,amount:e.amount,
+      activated:e.access_status==='activated',enrollment_id:e.enrollment_id,account_id:e.account_id
+    }));
+    const total=bulk?bulk.preview.total:people.reduce((sum,e)=>sum+Math.round(Number(e.amount)*100),0)/100;
+    const pending=people.filter(e=>!e.activated).length;
+    const omitted=bulk?.preview.omitted;
+    const approvals=total>state.data.policy.threshold?'2 aprobaciones independientes':'1 aprobación independiente';
+    show(bulk?'Revisar carga masiva':'Todo listo para revisar.',`${fundingStepper(true)}
+      <form id="funding-review">
+        <div class="review-heading"><span class="benefit-symbol">${icon('gift')}</span><div><b>${esc(program.name)}</b><p>${esc(f.external_reference)}</p></div></div>
+        <div class="detail-total"><span>${people.length} ${people.length===1?'colaborador':'colaboradores'} · Total a solicitar</span><strong class="money">${money(total)}</strong></div>
+        ${bulk?`<p class="bonus-guide">${esc(f.file.name)} · <b>${omitted} ${omitted===1?'fila omitida':'filas omitidas'} por monto cero</b></p>
+          <label class="search">${icon('search')}<input type="search" id="bonus-search" aria-label="Buscar en el archivo" placeholder="Buscar por nombre, fila o centro de costo"></label>`:''}
+        <div class="review-roster" id="review-people"></div>
+        ${pending?notice(pending===1?'Una persona aún debe activar su acceso para usar el beneficio.':pending+' personas aún deben activar su acceso para usar el beneficio.',true):''}
+        <div class="section-gap">${notice('Esta recarga requiere <b>'+approvals+'</b> dentro de tu empresa. Quien prepara no puede aprobar. Después, ReVale verifica los fondos y realiza la acreditación.')}</div>
+        ${formErrorSlot}
+        <div class="form-actions"><button class="btn light" type="button" id="review-back">${bulk?'Cambiar archivo':'Volver'}</button>
+          <button class="btn" type="submit">Solicitar aprobación ${icon('shield')}</button></div>
+      </form>`,true);
+    $('sheet').scrollTop=0;
+    const review=$('funding-review'), back=$('review-back');
+    const renderRows=(query='')=>{
+      const rows=people.filter(e=>!query||searchText([e.name,e.center,e.row].join(' ')).includes(query));
+      $('review-people').innerHTML=rows.map(e=>`<div class="detail-row"><span>${esc(e.name)}
+          <small>${esc([e.row?'Fila '+e.row:'',e.center].filter(Boolean).join(' · '))}</small></span>
+          <b class="money">${money(e.amount)}</b></div>`).join('')||'<p class="report-note">Sin coincidencias. El total incluye a todo el grupo.</p>';
+    };
+    renderRows();
+    if (bulk) $('bonus-search').oninput=e=>renderRows(searchText(e.target.value));
+    back.onclick=()=>bulk?bulkFunding(f):fundingForm();
+    review.onsubmit=event=>{
+      event.preventDefault();
+      submit(review,async()=>{
+        const version=sessionVersion;
+        back.disabled=true;
+        try {
+          const d=bulk?await post('submit-bonuses',{...f,revision:bulk.preview.revision}):
+            await post('request-funding',{request_id:f.request_id,program_id:f.program_id,
+              external_reference:f.external_reference,source_batch_id:f.source_batch_id,
+              expected_employee_count:people.length,items:people.map(e=>({
+                enrollment_id:e.enrollment_id,account_id:e.account_id,amount:Number(e.amount)
+              }))});
+          if (version!==sessionVersion) return;
+          if (review.isConnected && $('sheet').open) {
+            state.request=null;
+            close();
+            state.view='funding';
+            state.fundingFilter='all';
+            history.replaceState(null,'','#funding');
+            await loadAll();
+            if (version===sessionVersion && !$('sheet').open) await showFunding(d.batch.id);
+          } else await loadAll();
+          toast(d.idempotent?'Esta solicitud ya estaba registrada.':'Solicitud enviada a aprobación de tu empresa.');
+        } finally {
+          back.disabled=false;
+        }
+      });
+    };
   }
   function transferPanel(d) {
     const b=d.batch,allowed=state.data.capabilities.reportTransfer,reports=d.transfer_reports||[],
@@ -260,7 +440,7 @@
     const d=await api('funding-detail',{id});if(!$('sheet').open)return;
     const b=d.batch,a=d.approval,cancelled=b.status==='cancelled'||['company_rejected','company_cancelled'].includes(b.progress),pending=b.progress==='company_pending',fullyReceived=Number(b.cash_net)>=Number(b.item_total),allocated=b.progress==='credited';
     const next=cancelled?['Esta solicitud no continuará',b.unallocated_cash>0?'Hay fondos recibidos sin asignar. Coordina con ReVale su devolución; las decisiones y movimientos permanecen en el historial.':'El detalle y las decisiones se conservan. Puedes repetir la recarga y revisar los cambios antes de enviarla otra vez.']:pending?['Siguiente paso: aprobación de tu empresa',a?.blocked?'Revisa el equipo aprobador. Hace falta otra persona habilitada para completar las decisiones requeridas.':'Administración o Finanzas debe completar '+a.remaining_approvals+' '+(a.remaining_approvals===1?'aprobación':'aprobaciones')+' antes de continuar con ReVale.']:b.progress==='awaiting_preparation'?['Siguiente paso: preparar el detalle','ReVale debe completar el detalle de colaboradores de esta solicitud antes de acreditar.']:allocated?['Tu equipo ya recibió el beneficio','Puedes consultar los montos acreditados por persona y preparar tu próxima recarga.']:d.pending_reported>0&&b.funding_gap>0?['Transferencia reportada · pendiente de verificación','ReVale está verificando '+money(d.pending_reported)+' ya reportados. '+(b.funding_gap>d.pending_reported?'Quedan '+money(b.funding_gap-d.pending_reported)+' por reportar.':'No repitas la transferencia.')]:b.funding_gap>0?['Siguiente paso: completar los fondos','Faltan '+money(b.funding_gap)+' para cubrir esta solicitud. Usa la referencia ReVale al transferir y coordina con tu contacto de ReVale los datos bancarios y la validación.']:['Siguiente paso: aprobación de ReVale','Los fondos están identificados. ReVale debe completar sus controles financieros y la acreditación.'];
-    show(b.external_reference||'Detalle de la recarga',`<p class="sheet-sub">${esc(b.program_name)} · ${esc(day(b.created_at))}</p>${badge(b.progress||b.status)}<div class="detail-total"><span>Solicitado para ${Number(b.employee_count)} colaboradores</span><strong class="money">${money(b.amount)}</strong></div><div class="next-step"><span>${icon(allocated?'check':cancelled?'info':'arrow')}</span><div><h3>${esc(next[0])}</h3><p>${esc(next[1])}</p></div></div>
+    show(b.external_reference||'Detalle de la recarga',`<p class="sheet-sub">${esc(b.program_name)} · ${esc(day(b.created_at))}</p>${badge(b.progress||b.status)}${b.excel_import?`<p class="bonus-guide">Carga masiva desde Excel · Filas omitidas por monto cero: ${Number(b.excel_import.omitted)}</p>`:''}<div class="detail-total"><span>Solicitado para ${Number(b.employee_count)} ${Number(b.employee_count)===1?'colaborador':'colaboradores'}</span><strong class="money">${money(b.amount)}</strong></div><div class="next-step"><span>${icon(allocated?'check':cancelled?'info':'arrow')}</span><div><h3>${esc(next[0])}</h3><p>${esc(next[1])}</p></div></div>
       <details class="help-details" ${pending?'open':''}><summary>Colaboradores de esta solicitud (${d.items.length})</summary><div class="approval-roster">${d.items.map(i=>`<div class="detail-row"><span>${esc(i.first_name+' '+i.last_name)}<small>${i.status==='allocated'?'Acreditado':cancelled?'Solicitud cerrada':'Por acreditar'}</small></span><b>${money(i.amount)}</b></div>`).join('')}</div></details>
       ${transferPanel(d)}
       ${approvalBlock(a)}
@@ -320,7 +500,7 @@
     if(a==='fund-apply-amount'){const n=Number($('fund-amount').value);if(!Number.isFinite(n)||n<=0||n>1000000||Math.round(n*100)!==Math.round(n*10000)/100)return formError(new Error('Ingresa un monto positivo con hasta dos decimales.'));state.request.amount_per_employee=n;state.request.people.filter(e=>e.selected).forEach(e=>e.amount=n);$('fund-people').innerHTML=fundingEditorRows();fundingTotal();return;}
     if(a==='fund-select-all'||a==='fund-select-none'){state.request.people.forEach(e=>e.selected=a==='fund-select-all');$('fund-people').innerHTML=fundingEditorRows();fundingTotal();return;}
     if(a==='fund-new')return newFunding();
-    if(a==='fund-back')return fundingForm();
+    if(a==='fund-bulk')return bulkFunding($('funding-form')?Object.fromEntries(new FormData($('funding-form'))):{});
     if(a==='export-employees')return exportEmployees();
     if(a==='export-report')return await exportReport(b);
     if(a==='more-report')return await loadReport(true);

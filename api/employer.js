@@ -1,3 +1,4 @@
+import { bonusTemplate, previewBonuses, submitBonuses } from '../lib/revale-bulk-funding.js';
 import { ensureTransferReports, listBatchReports, submitReport, reportFile, sendProof } from '../lib/revale-transfer-reports.js';
 import { getSql } from '../lib/revale-db.js';
 import { assertSameOrigin } from '../lib/revale-security.js';
@@ -28,6 +29,14 @@ export function createEmployerHandler({database=getSql,authenticate=getEmployerP
         if(action==='overview')return json(res,200,{ok:true,...await overview(sql,principal)});
         if(action==='programs')return json(res,200,{ok:true,programs:await programs(sql,principal.employerId)});
         if(action==='employees')return json(res,200,{ok:true,employees:await employees(sql,principal.employerId,req.query?.program_id||null)});
+        if(action==='bonus-template') {
+          requireCapability('requestFunding');
+          const data=await bonusTemplate(sql,principal,req.query);
+          return res.status(200).setHeader('Cache-Control','private, no-store')
+            .setHeader('Content-Type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+            .setHeader('Content-Disposition','attachment; filename="ReVale-Bonos.xlsx"')
+            .setHeader('X-Content-Type-Options','nosniff').send(data);
+        }
         if(action==='funding')return json(res,200,{ok:true,...await funding(sql,principal.employerId,offset)});
         if(action==='transfer-proof'){
           requireCapability('reportTransfer');await ensureTransferReports(sql);
@@ -67,6 +76,8 @@ export function createEmployerHandler({database=getSql,authenticate=getEmployerP
         if(action==='preview-employees'){requireCapability('manageEmployees');return json(res,200,{ok:true,...await previewEmployees(sql,principal,req.body||{})});}
         if(action==='import-employees'){requireCapability('manageEmployees');return json(res,200,{ok:true,...await importEmployees(sql,principal,req.body||{})});}
         if(action==='invite-employee'){requireCapability('manageEmployees');return json(res,200,{ok:true,...await issueEmployeeInvite(sql,principal,req.body||{})});}
+        if(action==='preview-bonuses'){requireCapability('requestFunding');return json(res,200,{ok:true,...await previewBonuses(sql,principal,req.body||{})});}
+        if(action==='submit-bonuses'){requireCapability('requestFunding');return json(res,200,{ok:true,...await submitBonuses(sql,principal,req.body||{})});}
         if(action==='request-funding'){requireCapability('requestFunding');return json(res,200,{ok:true,...await requestFunding(sql,principal,req.body||{})});}
         if(action==='remove-employee'){requireCapability('manageEmployees');return json(res,200,{ok:true,...await removeEmployee(sql,principal,req.body||{})});}
         if(action==='update-enrollment'){requireCapability('manageEmployees');return json(res,200,{ok:true,enrollment:await updateEnrollment(sql,principal,req.body||{})});}
