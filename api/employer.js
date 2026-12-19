@@ -1,3 +1,4 @@
+import {archiveOrder} from '../lib/revale-audit-store.js';
 import {issueCertificates,certificateResponse} from '../lib/revale-certificates.js';
 import { demoAllowed, listDemoOrders, createDemoOrder, demoDetail, advanceDemoOrder } from '../lib/revale-demo-orders.js';
 import { paymentOrder, sendPaymentOrder } from '../lib/revale-payment-order.js';
@@ -23,6 +24,10 @@ export function createEmployerHandler({database=getSql,authenticate=getEmployerP
       const action=String(req.query?.action||'overview');
       const can=capabilities(principal);
       const simulate=demoAllowed(principal,paymentEnv);
+      if(action.startsWith('audit-')){
+        const {auditHandler}=await import('../lib/revale-audit.js');
+        return await auditHandler(sql,principal,paymentEnv,req,res);
+      }
       if(action.startsWith('demo-')&&!simulate)throw problem(403,'Solo disponible para el administrador de la demo.');
       const requireCapability=key=>{if(!can[key])throw problem(403,'Tu rol no permite realizar esta acción.');};
       if(req.method==='GET') {
@@ -34,15 +39,15 @@ export function createEmployerHandler({database=getSql,authenticate=getEmployerP
         if(action==='demo-orders')return json(res,200,{ok:true,...await listDemoOrders(sql,principal,paymentEnv,offset)});
         if(['demo-detail','demo-order','demo-pdf'].includes(action)){
           const detail=await demoDetail(sql,principal,paymentEnv,String(req.query.id||''));
-          if(action==='demo-pdf')return await sendPaymentOrder(res,detail.order,req.query.revision);
+          if(action==='demo-pdf')return await sendPaymentOrder(res,detail.order,req.query.revision,await archiveOrder(sql,principal,paymentEnv,String(req.query.id),detail.order));
           return json(res,200,{ok:true,...(action==='demo-order'?{order:detail.order}:detail)});
         }
         if(action==='dashboard') {
-          const [base,funds,merchants,policy,approvals]=await Promise.all([overview(sql,principal),funding(sql,principal.employerId),sql.query('SELECT id,name,slug FROM revale.merchants WHERE active=true ORDER BY name'),approvalPolicy(sql,principal.employerId),approvalSummary(sql,principal)]);
+          const [base,funds,merchants,policy,approvals]=await Promise.all([overview(sql,principal,paymentEnv),funding(sql,principal.employerId),sql.query('SELECT id,name,slug FROM revale.merchants WHERE active=true ORDER BY name'),approvalPolicy(sql,principal.employerId),approvalSummary(sql,principal)]);
           const simulation=simulate?await listDemoOrders(sql,principal,paymentEnv):null;
           return json(res,200,{ok:true,...base,simulation,fundingList:funds,policy,approvals,merchants:merchants.map(r=>merchantPresentation(principal,r))});
         }
-        if(action==='overview')return json(res,200,{ok:true,...await overview(sql,principal)});
+        if(action==='overview')return json(res,200,{ok:true,...await overview(sql,principal,paymentEnv)});
         if(action==='programs')return json(res,200,{ok:true,programs:await programs(sql,principal.employerId)});
         if(action==='employees')return json(res,200,{ok:true,employees:await employees(sql,principal.employerId,req.query?.program_id||null)});
         if(action==='bonus-template') {
@@ -62,7 +67,8 @@ export function createEmployerHandler({database=getSql,authenticate=getEmployerP
           requireCapability('requestFunding');
           await ensureTransferReports(sql);
           const order=await paymentOrder(sql,principal,String(req.query?.id||''),paymentEnv);
-          if(action==='payment-order-pdf')return await sendPaymentOrder(res,order,req.query?.revision);
+          const archived=await archiveOrder(sql,principal,paymentEnv,String(req.query.id),order);
+          if(action==='payment-order-pdf')return await sendPaymentOrder(res,order,req.query?.revision,archived);
           return json(res,200,{ok:true,order});
         }
         if(action==='funding-detail'){
@@ -75,13 +81,14 @@ export function createEmployerHandler({database=getSql,authenticate=getEmployerP
             approvalDetail(sql,principal,id),
             can.requestFunding&&detail.receipts.length?issueCertificates(sql,principal.employerId,id,paymentEnv):[]
           ]);
+          await archiveOrder(sql,principal,paymentEnv,id,order);
           return json(res,200,{ok:true,...detail,approval,payment_order:order,certificates,
             pending_reported:reports.filter(r=>r.status==='pending').reduce((n,r)=>n+Math.round(100*r.amount),0)/100,
             transfer_reports:can.reportTransfer?reports:[]});
         }
         if(action==='team')return json(res,200,{ok:true,members:await team(sql,principal),policy:await approvalPolicy(sql,principal.employerId)});
         if(action==='approvals')return json(res,200,{ok:true,...await approvalInbox(sql,principal,req.query)});
-        if(action==='reports')return json(res,200,{ok:true,...await report(sql,principal,req.query)});
+        if(action==='reports')return json(res,200,{ok:true,...await report(sql,principal,req.query,paymentEnv)});
         if(action==='merchant-catalog') {
           const rows=await sql.query('SELECT id,name,slug FROM revale.merchants WHERE active=true ORDER BY name');
           return json(res,200,{ok:true,merchants:rows.map(r=>merchantPresentation(principal,r))});

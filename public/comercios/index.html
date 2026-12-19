@@ -1278,6 +1278,7 @@ body.role-admin .operations-grid{display:none!important}
       <div class="page-head">
         <div><span class="eyebrow">Trazabilidad</span><h1>Movimientos.</h1><p>Consulta, filtra y concilia los consumos registrados en ReVale.</p></div>
         <div class="page-actions">
+          <button id="docQueueBtn" class="btn btn-secondary hidden" onclick="documentQueue()">Solicitudes de respaldo</button>
           <button id="exportTxBtn" class="btn btn-secondary" onclick="exportTransactions()">Exportar CSV</button>
           <button class="btn btn-primary" onclick="showHome()">+ Nuevo cobro</button>
         </div>
@@ -1771,6 +1772,7 @@ function applyRole(){
   q("branchNavLabel").textContent=state.role==="admin"?"Sucursales":"Mi sucursal";
   if(state.role==="admin"){q("navSettlement").classList.remove("hidden");q("financeNavTitle").classList.remove("hidden");q("navUsers").classList.remove("hidden")}else{q("navSettlement").classList.add("hidden");q("financeNavTitle").classList.add("hidden");q("navUsers").classList.add("hidden")};
   if(q("txLocationFilter"))q("txLocationFilter").classList.toggle("hidden",state.role!=="admin");
+  q("docQueueBtn").classList.toggle("hidden",!["supervisor","admin"].includes(state.role));
   if(q("exportTxBtn"))q("exportTxBtn").classList.toggle("hidden",state.role==="cashier");
   var terminalMode=state.role==="cashier"||state.role==="supervisor";
   q("chargePanelTitle").textContent=terminalMode?"Nueva venta":"Nueva transacción";
@@ -1951,6 +1953,7 @@ function fullDateTime(v){
 function syncMovementFilters(){
   if(!q("txLocationFilter"))return;
   q("txLocationFilter").classList.toggle("hidden",state.role!=="admin");
+  q("docQueueBtn").classList.toggle("hidden",!["supervisor","admin"].includes(state.role));
   if(q("exportTxBtn"))q("exportTxBtn").classList.toggle("hidden",state.role==="cashier");
   if(state.role!=="admin")return;
   var current=q("txLocationFilter").value||"all";
@@ -1998,10 +2001,64 @@ function exportTransactions(){
   var blob=new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");
   a.href=url;a.download="revale-movimientos-"+new Date().toISOString().slice(0,10)+".csv";document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url)
 }
+async function documentQueue(selectedTx){
+  if(!['admin','supervisor'].includes(state.role))return;
+  var host=q('modalRoot');
+  host.innerHTML='<div class="modal-bg"><div class="modal" role="dialog" aria-label="Respaldo de consumos"><span class="eyebrow">Documentación</span><h3>Facturas de consumos</h3><div id="docInbox">Consultando solicitudes…</div><div class="modal-actions"><button class="btn btn-secondary" onclick="closeModal()">Cerrar</button></div></div></div>';
+  var panel=q('docInbox'),endpoint='/api/revale-demo?action=consumption-document';
+  try{
+    var res=await fetch(endpoint,{cache:'no-store',credentials:'same-origin'}),data=await res.json();
+    if(!res.ok)throw Error(data.error||'No se pudo consultar.');
+    if(!panel.isConnected)return;
+    if(data.sample){panel.textContent='La demo usa XML ficticios. Puedes revisarlos en ReVale Empresas, en Respaldo documental.';return;}
+    panel.innerHTML='<p>Selecciona una solicitud o abre un movimiento para registrar su factura o nota de crédito.</p><div id="docQueue" style="max-height:175px;overflow:auto"></div><div id="docEditor"></div>';
+    var editor=q('docEditor');
+    function edit(tx,requested){
+      editor.innerHTML='<form id="docEntry" style="display:grid;gap:12px;margin-top:18px"><b>'+safeText(tx)+'</b>'+
+      '<label>Clave de acceso del SRI<input name="key" type="text" inputmode="numeric" pattern="[0-9]{49}" maxlength="49" placeholder="49 dígitos" style="display:block;width:100%;padding:10px;margin-top:6px"></label>'+
+      '<label>O selecciona el XML del comprobante<input type="file" name="xml" accept=".xml,application/xml,text/xml" style="display:block;max-width:100%;margin-top:6px"></label>'+
+      '<small>El XML sirve para extraer la clave. ReVale contrasta el documento autorizado con el consumo.</small>'+
+      '<label><input type="checkbox" name="mixed"> Confirmo que hubo un pago mixto si el total supera el importe cubierto por ReVale.</label>'+
+      (requested&&data.enabled?'<label><input type="checkbox" name="release"> Confirmo que está autorizada la entrega del XML completo al empleador solicitante.</label>':'')+
+      '<div id="docResult" role="status"></div><div class="modal-actions"><button class="btn btn-secondary" value="save">Solo registrar clave</button><button value="verify" class="btn btn-primary">Verificar en el SRI</button></div></form>';
+      var form=q('docEntry'),note=q('docResult');
+      form.onsubmit=async function(event){
+        event.preventDefault();
+        var key=form.elements.key.value.trim(),file=form.elements.xml.files[0],release=!!form.elements.release?.checked;
+        var buttons=Array.from(form.querySelectorAll('button'));
+        try{
+          if(!key&&!file)throw Error('Indica la clave o selecciona un XML.');
+          if(file&&file.size>1500000)throw Error('El XML supera 1,5 MB.');
+          var registerOnly=event.submitter?.value==='save';
+          if(registerOnly&&release)throw Error('Verifica el documento antes de autorizar su entrega.');
+          buttons.forEach(function(b){b.disabled=true;});note.textContent='Procesando comprobante…';
+          var resp=await fetch(endpoint,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({tx:tx,key:key,xml:file?await file.text():'',registerOnly:registerOnly,mixedPayment:form.elements.mixed.checked,release:release,requestedKind:requested||null})});
+          var result=await resp.json();if(!resp.ok)throw Error(result.error||'No fue posible registrar el documento.');
+          note.textContent=result.released?'XML verificado y disponible para la empresa.':result.verified?'Verificado. El XML no se comparte.':'Clave registrada. Verificación pendiente.';
+          form.reset();
+        }catch(e){note.textContent=e.message;}finally{buttons.forEach(function(b){b.disabled=false;});}
+      };
+    }
+    data.rows.forEach(function(r){
+      var btn=document.createElement('button');btn.type='button';btn.className='btn btn-secondary';
+      btn.style.cssText='margin-top:6px;overflow-wrap:anywhere;white-space:normal';
+      btn.textContent=(r.kind==='note'?'Nota de crédito':'Factura')+' · '+r.id+' · '+money(r.amount);
+      btn.onclick=function(){edit(r.id,r.kind);};q('docQueue').appendChild(btn);
+    });
+    if(!data.rows.length)q('docQueue').textContent='No hay solicitudes pendientes.';
+    if(selectedTx)edit(selectedTx,null);
+  }catch(e){panel.textContent=e.message;}
+}
+
 function openTransactionDetail(tx){
   var t=state.transactions.find(function(x){return x.tx===tx});if(!t)return;
   var s=displayStatus(t),canReverse=(state.role==="supervisor"||state.role==="admin")&&t.status==="approved";
   q("modalRoot").innerHTML="<div class='modal-bg' onclick='if(event.target===this)closeModal()'><div class='modal'><span class='eyebrow'>Detalle de movimiento</span><h3>"+safeText(t.tx)+"</h3><div class='receipt'><div class='rr'><span>Estado</span><b><span class='status "+s.cls+"'>"+s.text+"</span></b></div><div class='rr'><span>Monto</span><b>"+money(t.amount)+"</b></div><div class='rr'><span>Sucursal</span><b>"+safeText(t.locationName||"—")+"</b></div><div class='rr'><span>Referencia</span><b>"+safeText(t.reference||"—")+"</b></div><div class='rr'><span>Creada</span><b>"+fullDateTime(t.createdAt)+"</b></div><div class='rr'><span>Aprobada</span><b>"+fullDateTime(t.approvedAt)+"</b></div>"+(t.reversedAt?"<div class='rr'><span>Reversada</span><b>"+fullDateTime(t.reversedAt)+"</b></div>":"")+"</div><div class='modal-actions'><button class='btn btn-secondary' onclick='closeModal()'>Cerrar</button>"+(canReverse?"<button class='btn btn-primary' onclick='closeModal();openReverseModal(\""+t.tx+"\","+t.amount+")'>Anular movimiento</button>":"")+"</div></div></div>"
+  if(["approved","reversed"].includes(t.status)&&["admin","supervisor"].includes(state.role)){
+    var docButton=document.createElement("button");docButton.className="btn btn-secondary";docButton.textContent="Registrar respaldo";
+    docButton.onclick=function(){documentQueue(t.tx);};q("modalRoot").querySelector(".modal-actions").appendChild(docButton);
+  }
   if(t.status==="approved" && (state.role==="cashier" || state.role==="supervisor")){
     var billingButton=document.createElement("button");
     billingButton.className="btn btn-secondary";

@@ -277,7 +277,7 @@ return async function handler(req, res, transaction) {
       "merchant-users","invite-user","update-user",
       "bank-account","request-bank-account","merchant-terms","merchant-settlements","settlement-detail","report-withholding",
       "reversal-requests","request-reversal","resolve-reversal",
-      "transactions","reverse","invoice-match","create","status","invoice-recipient"
+      "transactions","reverse","consumption-document","invoice-match","create","status","invoice-recipient"
     ]);
     let principal = null;
     if (protectedActions.has(action)) {
@@ -912,6 +912,11 @@ return async function handler(req, res, transaction) {
       });
     }
 
+    if(action==='consumption-document'&&['GET','POST'].includes(req.method)){
+      if(!requireRoles(['admin','supervisor']))return;
+      const {merchantDocs}=await import('../lib/revale-consumption-docs.js');
+      return json(res,200,{ok:true,...await merchantDocs(sql,principal,req.method,req.body||{})});
+    }
     if (req.method === "POST" && action === "invoice-match") {
       const tx = String(req.body?.tx || "");
       if (!await ownTransaction(tx)) return json(res,404,{ok:false,error:'Transacción no encontrada'});
@@ -1161,6 +1166,8 @@ return async function handler(req, res, transaction) {
     });
   } catch (error) {
     if(transaction)throw error;
+    if(action==='consumption-document'&&error.code==='23505')
+      return json(res,409,{ok:false,error:'La clave ya está vinculada a otro movimiento.'});
     if(error.status)return json(res,error.status,{ok:false,error:error.message});
     console.error('ReVale API error', {code:error.code || 'API_ERROR',action});
     return json(res, 500, {

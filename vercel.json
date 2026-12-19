@@ -1,5 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "crons": [{ "path": "/api/audit-close", "schedule": "15 6 * * *" }],
   "rewrites": [
     {
       "source": "/",
