@@ -44,12 +44,14 @@ test('ZIP includes reconciled monthly PDF, Excel, order, two certificates, autho
   assert.equal(zip.headers['Content-Type'],'application/zip');
   assert.match(zip.headers['Cache-Control'],/no-store/);
   const files=await JSZip.loadAsync(zip.data,{checkCRC32:true});
-  assert.equal(files.file(/\.pdf$/).length,4);
+  assert.equal(files.file(/\.pdf$/).length,12);
+  for(const doc of ['Orden','Anticipo','Acreditacion','Liquidaciones','Control-laboral','Lista-de-control'])assert.ok(files.file(new RegExp(doc+'.*pdf$')).length,doc);
+  assert.equal(Object.values(files.files).filter(f=>f.dir&&/\/0[1-8]-/.test(f.name)).length,8);
   assert.equal(files.file(/\.xml$/).length,4);
   const pdf=await files.file(/Consumos.*pdf$/)[0].async('nodebuffer');
   assert.deepEqual(pdf,(await run('audit-pdf',sample)).data);
   assert.match((await PDFDocument.load(pdf)).getTitle(),/MUESTRA/);
-  const xls=await new ExcelJS.Workbook().xlsx.load(await files.file(/xlsx$/)[0].async('nodebuffer'));
+  const xls=await new ExcelJS.Workbook().xlsx.load(await files.file(/Anexo-.*xlsx$/)[0].async('nodebuffer'));
   assert.equal(xls.getWorksheet('Consumos').rowCount,6);
   assert.equal(xls.getWorksheet('Pendientes').getCell('D3').value,'Solicitado');
   assert.equal(xls.getWorksheet('Notas de crédito').rowCount,3);

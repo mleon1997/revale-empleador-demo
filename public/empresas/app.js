@@ -122,6 +122,7 @@
   const lastMonth=()=>{const m=auditMonth();return new Date(Date.UTC(+m.slice(0,4),+m.slice(5)-2,1)).toISOString().slice(0,7);};
   let auditSeq=0;
   function resetAudit(){
+    roll=null;
     auditSeq++;
     state.audit=null;state.auditOpts=null;state.auditError='';
   }
@@ -132,6 +133,7 @@
   async function loadAudit(change={}){
     if(!auditAllowed())return;
     const token=++auditSeq;
+    if((change.month&&change.month!==state.auditOpts?.month)||(change.source&&change.source!==state.auditOpts?.source))roll=null;
     const opts=state.auditOpts={...periodOptions(),page:0,...change};
     state.audit=null;state.auditError='';
     if(state.view==='audit')render();
@@ -184,6 +186,111 @@
       if(e.status===401)handleError(e);
     }
   }
+  let roll=null;
+  function rollFor(d){
+    if(roll&&roll.key!==d.scope+'/'+d.month+'/'+d.pack.rosterRevision)roll=null;
+    return roll||{request:{demo:d.scope==='example',basis:'credit'},result:d.pack.exampleRoll};
+  }
+  function dossier(d,btn){
+    if(!d.pack)return '';
+    const e=d.pack,v=d.totals,r=rollFor(d),p=r.result,example=d.scope==='example';
+    const docs=[['agreement','Convenio'],['policy','Política'],['notice','Comunicación al trabajador']];
+    const folders=[
+      ['Marco contractual',e.docs.length+' de 3 PDF aportados'],
+      ['Fondeos',v.orders+(v.orders===1?' pedido · ':' pedidos · ')+e.proofs+(e.proofs===1?' comprobante':' comprobantes')+(e.missingProofs?' · '+e.missingProofs+' pendientes':'')],
+      ['Anticipos','Certificados de recepción'],
+      ['Acreditaciones','Certificados por pedido'],
+      ['Consumos','Informe y anexo del mes'],
+      ['Comprobantes fiscales',v.attached+' de '+(v.count+v.notes)+' XML disponibles'],
+      ['Liquidaciones',e.settled+' de '+e.movements+' movimientos conciliados'],
+      ['Cumplimiento laboral',p?p.alerts+' de '+p.total+' personas con alertas':e.people?'Rol por cargar':'Sin movimientos']
+    ];
+    const fmt=n=>n==null?'Pendiente':auditMoney(n);
+    const alert=p?'<span class="badge '+(p.alerts?'wait':'')+'">'+p.alerts+' con alertas</span>':'';
+    return `<section class="card dossier" id="dossier">
+      <div class="au-head"><div><div class="mail-kicker">EXPEDIENTE MENSUAL · ${esc(d.month)}</div><h2>Ocho carpetas para auditoría</h2></div>
+        <button type="button" class="btn light" data-dossier="zip">${icon('download')} Descargar ZIP</button></div>
+      <p>La cobertura de facturas solo mide la verificación. La lista de control del ZIP identifica los demás respaldos y pendientes.</p>
+      <ol class="pack-folders">${folders.map(([label,info],i)=>`<li><span>0${i+1}</span><div><b>${label}</b><small>${info}</small></div></li>`).join('')}</ol>
+      <details id="pack-legal"><summary>Documentos de la empresa <small>${e.docs.length} ${e.docs.length===1?'adjunto':'adjuntos'}</small></summary>
+        <p>Descarga los modelos editables de convenio, política y comunicación, más la guía contable. Son borradores para revisión. Conserva los originales firmados.</p>
+        <div class="pack-buttons">${btn('kit','Descargar kit documental')}</div>
+        <p>${d.sample&&e.canUpload?'En la demo, ReVale genera PDF ficticios. Elige «Simular adjunto» para incorporarlos al mes.':e.canUpload?'Adjunta un PDF de hasta 2 MB por categoría para este mes. Al reemplazarlo se conserva la última copia.':'Administración gestiona los PDF del período.'} Las firmas y el contenido requieren revisión.</p>
+        ${docs.map(([id,title])=>{const attached=e.docs.find(x=>x.kind===id);return `<div class="pack-attach"><div><b>${title}</b><small>${attached?'En el ZIP · sin validar firma':'Sin PDF aportado'}</small></div>
+          ${e.canUpload?d.sample?`<button type="button" data-support="${id}" class="btn light">${attached?'Simular reemplazo':'Simular adjunto'}</button>`:`<label>${attached?'Reemplazar':'Adjuntar PDF'}<input type="file" aria-label="${title}" data-support="${id}" accept=".pdf,application/pdf"></label>`:''}</div>`;}).join('')}
+        <p role="status" id="support-status"></p></details>
+      <details id="pack-payout"><summary>Pagos a comercios <small>${e.pending} por conciliar</small></summary>
+        <p>Movimientos netos con liquidación conciliada por ${fmt(e.amount)}. Revisa el detalle por comercio, transacción, referencia y fecha de pago. Los pendientes se excluyen del monto conciliado.</p>
+        <div class="pack-buttons">${btn('payments',d.open||e.pending||!e.movements?'Informe de liquidaciones':'Certificado de liquidaciones')}${btn('settled','Detalle en Excel')}</div></details>
+      <details id="pack-role" ${example?'open':''}><summary>Conciliación de nómina y límite del 20&nbsp;% ${alert}</summary>
+        <p>Compara el rol con las acreditaciones o el consumo neto del mes. El control suma ReVale y las demás exenciones de los numerales 1 al 5 del art. 14 de la Ley de Seguridad Social.</p>
+        ${!e.people?'<p>Sin movimientos individuales para este período.</p>':`
+        <p>En la plantilla completa las tres columnas verdes con la base aportable monetaria, las demás exenciones y ReVale en el rol. Escribe 0 si corresponde. Una celda vacía queda pendiente.</p>
+        <div class="pack-buttons">${btn('template','Plantilla de nómina')}<label class="pack-upload">Cargar rol Excel<input type="file" accept=".xlsx" aria-label="Cargar rol Excel" id="pack-file"></label>
+         <label class="pack-basis">Comparar con <select id="pack-basis"><option value="credit" ${r.request.basis==='credit'?'selected':''}>Acreditado</option><option value="net" ${r.request.basis==='net'?'selected':''}>Consumo neto</option></select></label>
+         ${r.request.file?'<button class="text-btn" data-dossier="reset" type="button">Retirar Excel</button>':''}</div>
+        <p>${d.sample?'Usa solo datos ficticios. ':''}El servidor procesa el Excel sin archivarlo. Al salir de esta sección o cambiar de período, deberás volver a cargarlo. El ZIP incluye los importes del rol.</p>
+        <p id="roll-status" role="status"></p>
+        ${p?`<div class="roll-stats"><b>${p.origin==='Ejemplo'?'Rol ficticio de muestra':'Rol cargado'} · ${p.total} personas</b><span>${p.missing} incompletos · ${p.different} con diferencia · ${p.exceeded} sobre el límite</span></div>
+        <div class="roll-cards">${p.rows.map(x=>`<div><b>${esc(x.name)}</b><small>${esc(x.state)}</small>
+         <dl>${[['Base',x.base],['Otras exenciones',x.other],['Límite conjunto',x.cap],[p.basis==='net'?'Consumo neto':'Acreditado',x[p.basis]],['En rol',x.role],['Diferencia',x.difference],['Exceso',x.excess]].map(([k,n],i)=>'<dt>'+k+'</dt><dd class="'+(i>4&&n?'warn':'')+'">'+fmt(n)+'</dd>').join('')}</dl></div>`).join('')}</div>
+        <div class="roll-table" tabindex="0" role="region" aria-label="Comparación individual"><table><thead><tr>${['Colaborador','Base','Otras exenciones','Límite 20 %',p.basis==='net'?'Neto':'Acreditado','En rol','Diferencia','Exceso','Resultado'].map(s=>'<th>'+s+'</th>').join('')}</tr></thead>
+          <tbody>${p.rows.map(x=>`<tr><td>${esc(x.name)}</td>${[x.base,x.other,x.cap,x[p.basis],x.role,x.difference,x.excess].map((n,i)=>'<td class="'+(i>=5&&n?'warn':'')+'">'+fmt(n)+'</td>').join('')}<td>${esc(x.state)}</td></tr>`).join('')}</tbody></table></div>
+        <p>${p.total>40?'Se muestran 40 personas, primero las alertas. ':''}La diferencia es el valor en rol menos el criterio elegido. El exceso es conjunto. Revisa las alertas con Nómina antes de cerrar el mes.</p>
+        <div class="pack-buttons">${btn('payroll','Conciliación en Excel')}${btn('labor','Control laboral en PDF')}</div>`:''}`}
+      </details><div role="status" id="pack-status"></div></section>`;
+  }
+  const readLocal=async(file,ext)=>{
+    if(!file||!file.name.toLowerCase().endsWith(ext)||file.size>2000000||!file.size)throw Error('Elige un archivo '+ext+' de hasta 2 MB.');
+    return new Promise((resolve,reject)=>{
+      const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);
+      reader.onerror=()=>reject(Error('No se pudo leer el archivo.'));reader.readAsDataURL(file);
+    });
+  };
+  function busyDossier(on){
+    document.querySelectorAll('#dossier button,#dossier input,#dossier select,button[data-pack],button[data-mail]').forEach(b=>b.disabled=on);
+  }
+  async function reviewPack(el,clear=false){
+    const d=state.audit,version=sessionVersion,opts={...periodOptions()},support=el.dataset.support;
+    if(!d?.pack)return;
+    const valid=()=>state.audit===d&&version===sessionVersion&&el.isConnected;
+    const msg=$(support?'support-status':'roll-status'),file=el.files?.[0],current=rollFor(d).request;
+    const choice=$('pack-basis')?.value||'credit';
+    if(el.type==='file'&&!file)return;
+    busyDossier(true);msg.textContent='Revisando el archivo…';
+    try{
+      if(support){
+        const previous=d.pack.docs.find(x=>x.kind===support)?.digest;
+        if(previous&&!confirm('¿Reemplazar el PDF de este período? Conserva el original por separado.')){msg.textContent='';return;}
+        const content=d.sample?undefined:await readLocal(file,'.pdf');if(!valid())return;
+        await post('audit-support',{...opts,kind:support,simulated:d.sample,content,previous,revision:d.revision});
+        if(!valid())return;
+        await loadAudit();
+        if(version===sessionVersion&&state.audit?.month===d.month&&state.audit?.scope===d.scope&&$('pack-legal')){
+          $('pack-legal').open=true;$('pack-legal').scrollIntoView({block:'center'});toast('PDF incorporado al expediente del mes.');
+        }
+        return;
+      }
+      const request=clear?{basis:'credit',demo:d.scope==='example'}:file?{basis:choice,file:{name:'rol.xlsx',content:await readLocal(file,'.xlsx')}}:{...current,basis:choice};
+      if(!valid())return;
+      const result=await post('audit-review',{...opts,revision:d.revision,payroll:request});
+      if(!valid())return;
+      const legal=$('pack-legal').open,pay=$('pack-payout').open;
+      roll=clear?null:{key:d.scope+'/'+d.month+'/'+d.pack.rosterRevision,request,result:result.payroll};
+      render();$('pack-legal').open=legal;$('pack-payout').open=pay;$('pack-role').open=true;
+      $('pack-role').scrollIntoView({block:'nearest'});toast(clear?'Excel retirado.':'Conciliación actualizada.');
+    }catch(e){
+      if(valid()){
+        msg.textContent=e.message+' Se mantiene la revisión anterior.';
+        if($('pack-basis'))$('pack-basis').value=current.basis;
+        if(e.status===401)handleError(e);
+      }
+    }finally{if(el.type==='file')el.value='';if(valid())busyDossier(false);}
+  }
+  document.addEventListener('change',e=>{
+    const el=e.target;
+    if(el.id==='pack-file'||el.id==='pack-basis'||el.dataset.support)reviewPack(el).catch(handleError);
+  });
   function auditView(){
     if(!auditAllowed())return notice('Solo Administración y Finanzas pueden descargar respaldos.',true);
     const q=periodOptions(),d=state.audit,v=d?.totals,example=q.source==='example',own=q.source==='simulation';
@@ -219,6 +326,7 @@
        <p>${v.attached} XML ${v.attached===1?'incluido':'incluidos'} · ${v.orders} ${v.orders===1?'pedido':'pedidos'} del período</p></section></div>
       ${v.initial==null?notice('Hay movimientos sin conciliar. El informe omite los saldos que no se pueden determinar.',true):''}
       <div class="au-files">${btn('pdf',d.open?'Informe provisional en PDF':'Certificado mensual en PDF')}${btn('xlsx','Anexo individual en Excel')}</div>
+      ${dossier(d,btn)}
       ${mailPanel(d.mail)}
       <section class="card au-list"><div class="au-head"><h2>Facturas y notas de crédito</h2>${selector}</div>
       <p>Este filtro solo cambia la lista. Las descargas incluyen el mes completo.</p>
@@ -227,15 +335,17 @@
         <span>Página ${q.page+1} de ${Math.ceil(d.total/30)}</span><button class="btn light" data-au-page="${q.page+1}" ${(q.page+1)*30>=d.total?'disabled':''}>Siguiente</button></div>`:''}</section>`;
   }
   async function auditDownload(button){
-    const data=state.audit,ext=button.dataset.pack,status=$('au-result'),version=sessionVersion;
+    const data=state.audit,ext=button.dataset.pack||'zip',status=button.closest('#dossier')?$('pack-status'):$('au-result'),version=sessionVersion;
     if(!data||!status)return;
     const valid=()=>version===sessionVersion&&data===state.audit&&status.isConnected;
-    const buttons=Array.from(document.querySelectorAll('button[data-pack]'));
-    buttons.forEach(b=>b.disabled=true);
+    busyDossier(true);
     status.textContent='Preparando '+ext.toUpperCase()+' del período…';
     try{
-      const response=await fetch('/api/employer?'+new URLSearchParams({action:'audit-'+ext,...periodOptions(),revision:data.revision}),
-        {credentials:'same-origin',cache:'no-store'});
+      const body={...periodOptions(),revision:data.revision,evidenceRevision:data.pack?.revision};
+      const withRole=['zip','payroll','labor'].includes(ext);
+      const url='/api/employer?'+new URLSearchParams({action:'audit-'+ext,...(withRole?{}:body)});
+      const response=await fetch(url,{credentials:'same-origin',cache:'no-store',...(withRole?{
+        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,payroll:rollFor(data).request})}:{})});
       if(!response.ok)throw Object.assign(new Error((await response.json().catch(()=>({}))).error||'No se pudo generar el archivo.'),{status:response.status});
       const blob=await response.blob();
       if(!valid())return;
@@ -246,7 +356,7 @@
       status.textContent='Descarga iniciada · '+link.download;
     }catch(e){
       if(valid()){status.textContent=e.message;handleError(e);}
-    }finally{buttons.forEach(b=>b.disabled=false);}
+    }finally{if(valid())busyDossier(false);}
   }
   function askForDocument(i){
     const d=state.audit,r=d.documents[i];
@@ -273,7 +383,7 @@
   });
   function reportsView(){const r=state.report,d=state.data,q=Object.keys(state.reportFilter).length?state.reportFilter:d.period;return pageHead('INFORMACIÓN PARA DECIDIR','Todo claro, hasta el último consumo.','Consulta el uso de tus beneficios y descarga el detalle para tu equipo.',auditAllowed()?'<button class="btn light" data-nav="audit">Respaldo documental</button>':'')+`<form id="report-form" class="period-form"><label>Desde<input type="date" name="from" aria-label="Desde" required value="${esc(q.from)}"></label><label>Hasta<input type="date" name="to" aria-label="Hasta" required value="${esc(q.to)}"></label><label>Beneficio<select name="program_id" aria-label="Beneficio"><option value="">Todos los beneficios</option>${d.programs.map(p=>`<option value="${esc(p.id)}" ${q.program_id===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label><button class="btn" type="submit">Aplicar filtros</button><button class="btn light export" type="button" data-action="export-report" ${!r?.items.length||state.loading?'disabled':''}>${icon('download')}Exportar CSV</button></form><div id="report-content">${state.loading?'<div class="empty"><span class="spinner"></span><p>Cargando tus reportes…</p></div>':r?`<div class="metric-grid">${metric('Consumos netos',money(r.summary.spent),'Aprobados, excluyendo consumos devueltos.','fork')}${metric('Personas que lo disfrutaron',String(r.summary.participating_employees),'Colaboradores con consumos aprobados.','team')}${metric('Facturas pendientes',String(r.summary.invoices_pending),'Consumos aprobados sin factura registrada.','receipt')}</div><section class="card table-card"><div class="table-scroll mobile-cards"><table class="table"><thead><tr><th>Colaborador / fecha</th><th>Restaurante</th><th>Beneficio</th><th class="right">Monto</th><th>Consumo</th><th>Factura</th></tr></thead><tbody>${reportRows()}</tbody></table></div><div class="table-foot"><span>${r.items.length} de ${r.summary.total} consumos</span>${r.hasMore?'<button class="text-btn" data-action="more-report">Cargar más</button>':'<span>Hora de Ecuador</span>'}</div></section><p class="report-note">El período corresponde a la fecha de aprobación del consumo. Los consumos devueltos se muestran por trazabilidad y no suman al total neto. El estado “Registrada” indica que el comercio registró la factura; este reporte no la reemplaza.</p>`:empty('No pudimos cargar el reporte.','Usa Aplicar filtros para intentarlo otra vez.','refresh')}</div>`;}
   function view(){return state.view==='audit'?auditView():state.view==='team'?teamView():state.view==='approvals'?approvalsView():state.view==='employees'?employeesView():state.view==='programs'?programsView():state.view==='funding'?fundingView():state.view==='reports'?reportsView():home();}
-  async function go(viewName){if(!navs.some(n=>n[0]===viewName))return;close();state.view=viewName;history.replaceState(null,'','#'+viewName);render();window.scrollTo(0,0);if(viewName==='audit')await loadAudit();if(viewName==='reports'&&!state.report)await loadReport();if(['team','approvals'].includes(viewName))await loadGovernance();}
+  async function go(viewName){if(!navs.some(n=>n[0]===viewName))return;close();if(viewName!=='audit')roll=null;state.view=viewName;history.replaceState(null,'','#'+viewName);render();window.scrollTo(0,0);if(viewName==='audit')await loadAudit();if(viewName==='reports'&&!state.report)await loadReport();if(['team','approvals'].includes(viewName))await loadGovernance();}
   async function loadReport(more=false){if(state.loading)return;state.loading=true;if(!more)state.report=null;if(state.view==='reports')render();const version=sessionVersion;try{const r=await api('reports',{...(Object.keys(state.reportFilter).length?state.reportFilter:state.data.period),...(more?{offset:state.report.nextOffset}:{})});if(version!==sessionVersion)return;state.report=more?{...r,items:[...state.report.items,...r.items]}:r;}catch(e){handleError(e);}finally{state.loading=false;if(state.data&&state.view==='reports')render();}}
   async function loadGovernance(more=false){
     const viewName=state.view,version=sessionVersion,filter=state.approvalFilter;
@@ -864,6 +974,9 @@
   ].map(([title,copy])=>`<details class="help-details"><summary>${title}</summary><p>${copy}</p></details>`).join('')}`);}
   async function logout(){await request('/api/employer-auth?action=logout',{method:'POST',body:'{}'});sessionVersion++;resetAudit();state.data=null;state.report=null;state.request=null;state.search='';state.employeeFilter='all';state.employeeProgram='';state.employeeAccess='all';state.onboarding=null;state.fundingFilter='all';state.reportFilter={};state.view='home';state.team=null;state.inbox=null;state.approvalFilter='pending';close();history.replaceState(null,'',location.pathname);renderLogin();}
   document.addEventListener('click',async event=>{const b=event.target.closest('button');if(!b||b.disabled)return;try{
+    if(b.dataset.support)return await reviewPack(b);
+    if(b.dataset.dossier==='reset')return await reviewPack(b,true);
+    if(b.dataset.dossier==='zip')return await auditDownload(b);
     if(b.dataset.mail)return await simulateMail(b);
     if(b.dataset.pack)return await auditDownload(b);
     if(b.dataset.audit==='reload')return await loadAudit({month:$('au-month').value});
