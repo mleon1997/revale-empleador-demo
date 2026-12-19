@@ -86,3 +86,55 @@ body:has(dialog[open]){overflow:hidden}.funding-footer{position:sticky;bottom:-2
  .pay-order h3{font-size:14px}
  .pay-buttons button{flex-basis:100%}
 }
+
+/* Simulador de recargas */
+.sim-history{padding:clamp(18px,3.5vw,36px);margin-bottom:23px}
+.sim-heading,.sim-stage h3,.sim-warning{display:flex;align-items:center;gap:12px}
+.sim-heading{justify-content:space-between;flex-wrap:wrap}
+.sim-heading h2{font-size:22px;margin:6px 0 0}
+.sim-history p,.sim-empty,.sim-stage p{font-size:14px;line-height:1.55;color:#52645d;margin:12px 0 21px}
+.sim-empty{background:#f1f7ee;padding:22px;border-radius:14px;margin-bottom:0}
+.sim-row{width:100%;display:grid;align-items:center;gap:20px;grid-template-columns:minmax(0,1fr) auto 120px 20px;background:white;border-top:1px solid var(--line);padding:18px 8px;text-align:left}
+.sim-row:hover{background:#f5faf2}
+.sim-row b{display:block;font-size:15px;overflow-wrap:anywhere}
+.sim-row .badge{justify-self:start}
+.sim-row small{display:block;font-size:12px;color:#596864;margin-top:4px}
+.sim-row .money{font-size:16px;font-weight:700}
+.sim-detail{overflow-wrap:anywhere}
+.sim-detail .sheet-sub{margin-bottom:12px}
+.sim-warning{padding:13px 15px;background:#fff6dc;border:1px solid #f5e7b6;color:#684715;border-radius:12px;font-size:13px;line-height:1.5;margin:0 0 18px}
+.sim-warning .icon,.sim-stage h3 .icon{flex-shrink:0}
+.sim-steps,.sim-totals{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-bottom:20px}
+.sim-steps span{border-top:4px solid #e6ebe5;padding-top:7px;font-size:12px;color:#5f6d66}
+.sim-steps .current{border-color:var(--navy);color:var(--navy);font-weight:750}
+.sim-steps .complete{border-color:var(--green);color:#216642}
+.sim-totals{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.sim-totals small{font-size:12px;color:#54605b}
+.sim-totals b{display:block;font-size:clamp(15px,2vw,19px);margin-top:5px;font-variant-numeric:tabular-nums}
+.sim-stage{padding:20px;border:1px solid #d5e8d4;border-radius:17px;background:#f4faf2;margin-bottom:20px}
+.sim-stage.complete{background:#dcf7e2}
+.sim-stage h3{font-size:17px;margin:0;color:var(--forest)}
+.sim-stage p{margin:8px 0 0;font-size:13px}
+.sim-stage form{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end;margin-top:16px}
+.sim-stage form label{flex:1;margin:0;min-width:148px}
+.sim-stage .btn{height:auto;min-height:46px;white-space:normal}
+.sim-stage .error{flex-basis:100%}
+.sim-proof{background:white;border-radius:10px;padding:4px 14px;margin-top:15px}
+.sim-proof .detail-row{padding:9px 0}
+.sim-roster .detail-row small{color:#216642;font-size:12px}
+@media(max-width:600px){
+ .sim-row{grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:15px 0}
+ .sim-row .icon{display:none}
+ .sim-row small{font-size:11px}
+ .sim-row b,.sim-row .money{font-size:13px}
+ .sim-row .badge{grid-column:1/-1}
+ .sim-steps{gap:4px}
+ .sim-steps span{font-size:0}
+ .sim-steps{margin-bottom:8px}
+ .sim-totals{gap:6px}
+ .sim-totals small{font-size:11px}
+ .sim-totals b{font-size:13px;white-space:normal}
+ .sim-stage{padding:15px}
+ .sim-stage .btn{width:100%;font-size:13px}
+ .sim-heading .btn{width:100%}
+}
