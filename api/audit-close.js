@@ -24,6 +24,9 @@ export default async function handler(req,res){
   const provided=Buffer.from(req.headers.authorization||'');
   if(req.method!=='GET'||!process.env.CRON_SECRET||provided.length!==expected.length||!timingSafeEqual(expected,provided))
     return res.status(401).json({ok:false});
-  const result=await closeMonths(await getSql(),process.env);
+  const sql=await getSql();
+  const result=await closeMonths(sql,process.env);
+  const {retryMail}=await import('../lib/revale-mail-match.js');
+  await retryMail(sql,process.env);
   return res.status(result.failed?503:200).json(result);
 }

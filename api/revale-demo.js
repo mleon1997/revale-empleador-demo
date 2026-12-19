@@ -915,7 +915,12 @@ return async function handler(req, res, transaction) {
     if(action==='consumption-document'&&['GET','POST'].includes(req.method)){
       if(!requireRoles(['admin','supervisor']))return;
       const {merchantDocs}=await import('../lib/revale-consumption-docs.js');
-      return json(res,200,{ok:true,...await merchantDocs(sql,principal,req.method,req.body||{})});
+      const result=await merchantDocs(sql,principal,req.method,req.body||{});
+      if(req.method==='GET'&&process.env.REVALE_INVOICE_MAIL==='enabled') {
+        const {copyAddress}=await import('../lib/revale-mail-store.js');
+        result.copyAddress=await copyAddress(sql,principal.merchantId,null);
+      }
+      return json(res,200,{ok:true,...result});
     }
     if (req.method === "POST" && action === "invoice-match") {
       const tx = String(req.body?.tx || "");
@@ -957,7 +962,14 @@ return async function handler(req, res, transaction) {
         [String(req.query?.tx || ""), principal.merchantId, principal.locationId || null]
       );
       if (!recipient) return json(res, 404, {ok:false, error:"Este cobro no está disponible para facturación."});
-      return json(res, 200, {ok:true, source:recipient.invoice_recipient ? "transaction" : "profile",
+      let invoiceCopy=null;
+      if(process.env.REVALE_INVOICE_MAIL==='enabled'&&recipient.invoice_recipient?.cedula){
+        try{
+          const {copyAddress}=await import('../lib/revale-mail-store.js');
+          invoiceCopy=await copyAddress(sql,principal.merchantId,String(req.query.tx),process.env,principal.locationId);
+        }catch{ /* A mail outage must not prevent billing an approved sale. */ }
+      }
+      return json(res, 200, {ok:true, ...(invoiceCopy?{invoiceCopy}:{}),source:recipient.invoice_recipient ? "transaction" : "profile",
         ...(recipient.invoice_recipient || billingFromPerson(recipient).recipient)});
     }
 
