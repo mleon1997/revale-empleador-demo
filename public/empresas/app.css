@@ -237,3 +237,45 @@ body:has(dialog[open]){overflow:hidden}.funding-footer{position:sticky;bottom:-2
 .mail-lab li{display:grid;grid-template-columns:1fr 1.6fr auto;align-items:center;gap:12px;border-top:1px solid #e4eae2;font-size:14px;padding:12px 2px}
 .mail-ok{color:#126443}.mail-warn{color:#85500a}
 @media(max-width:720px){.mail-lab li{grid-template-columns:1fr;gap:5px}.mail-actions .btn{width:100%;white-space:normal}.mail-ticket{align-items:flex-start;flex-direction:column}.mail-lab h2{font-size:20px}.mail-lab p{font-size:13px}}
+
+/* Respaldo mensual */
+.dossier{margin:20px 0;min-width:0;max-width:100%;padding:26px}
+.dossier h2{font-size:21px;line-height:1.24;letter-spacing:-.6px}
+.dossier p,.dossier small,.dossier #pack-status{font-size:13px;line-height:1.56;color:#526059}
+.dossier p:not(:empty),.dossier #pack-status:not(:empty){margin:10px 0}
+.pack-folders{display:grid;list-style:none;grid-template-columns:repeat(4,minmax(0,1fr));padding:0;gap:8px;margin:18px 0 24px}
+.pack-folders li{display:flex;align-items:flex-start;gap:9px;background:#f4f7f1;border-radius:14px;padding:15px 12px;line-height:1.28;font-size:13px}
+.pack-folders li>span{font-weight:750;color:#1b704b;font-size:12px;padding-top:1px}
+.pack-folders small,.pack-attach small{display:block;font-size:12px;margin-top:4px}
+.dossier details{padding:0 0 4px;border-top:1px solid #e2e9e0;min-width:0}
+.dossier details[open]{padding-bottom:18px}
+.dossier summary{padding:17px 0 13px;cursor:pointer;font-size:15px;font-weight:700;line-height:1.55}
+.dossier summary small,.dossier summary .badge{margin-left:8px;font-weight:550}
+.pack-attach,.pack-buttons,.roll-stats,.pack-basis{display:flex;flex-wrap:wrap;align-items:center;gap:10px;font-size:13px}
+.pack-buttons{margin:14px 0}
+.pack-attach,.roll-stats{justify-content:space-between;margin:7px 0;padding:12px 15px;background:#f4f7f1;border-radius:13px}
+.pack-attach label,.pack-upload{position:relative;overflow:hidden;display:inline-flex;justify-content:center;color:#114d33;background:#dff3df;font-size:13px;border-radius:14px;font-weight:700;padding:11px 16px;cursor:pointer}
+.pack-attach label:focus-within,.pack-upload:focus-within{outline:2px solid #138055}
+.pack-attach input,.pack-upload input{opacity:0;position:absolute;inset:0;width:100%;height:100%;cursor:pointer}
+.pack-basis select{width:auto;color:#252846;border-radius:12px;background:white;border:1px solid #ced9ce;padding:10px 12px;font:inherit}
+.roll-stats{background:#edf6ed;color:#18563a}
+.roll-table{margin:15px 0;max-width:100%;max-height:355px;overflow:auto;border:1px solid #e4e8e1;border-radius:14px}
+.roll-table table{width:100%;border-collapse:separate;border-spacing:0;font-size:12px;white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums}
+.roll-table th,.roll-table td{padding:12px 10px;border-bottom:1px solid #edf0e9}
+.roll-table th{background:#f5f7f2;position:sticky;top:0;z-index:1;color:#43544b}
+.roll-table tr>*:first-child{position:sticky;left:0;text-align:left;background:white;font-weight:650}
+.roll-table tr>th:first-child{background:#f5f7f2;z-index:2}
+.roll-table td.warn,#roll-status,#support-status{color:#8c4e0d;font-weight:650}
+@media(max-width:1180px){.pack-folders{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:720px){.dossier{padding:17px}.pack-folders{gap:6px}.pack-folders li{flex-direction:column;padding:10px;gap:3px;overflow-wrap:anywhere}.dossier summary small,.dossier summary .badge{display:block;margin:6px 0 0;width:fit-content}.pack-buttons>*{width:100%;justify-content:center}.pack-basis select{flex:1}.roll-table tr>*:first-child{position:static}.dossier h2{font-size:19px}.dossier .au-head{align-items:flex-start;flex-direction:column;gap:13px}}
+.roll-cards{display:none}
+.roll-table td:last-child{white-space:normal;min-width:115px;text-align:left}
+@media(max-width:720px){
+ .roll-table{display:none}
+ .roll-cards{display:grid;gap:12px;max-height:440px;overflow:auto;scrollbar-gutter:stable}
+ .roll-cards>div{background:#f6f8f3;border-radius:15px;padding:15px;font-size:14px}
+ .roll-cards small{display:block;margin:4px 0 12px}
+ .roll-cards dl{display:grid;grid-template-columns:1fr auto;gap:9px;font-size:13px;margin:0}
+ .roll-cards dd{margin:0;text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+ .roll-cards .warn{color:#8c4e0d}
+}
