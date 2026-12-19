@@ -156,3 +156,19 @@ The employer portal provides seven views: overview, employees, benefits, funding
 ## Verification
 
 `npm run test:employer` runs isolated Postgres tests for tenant isolation, equal-balance aggregation, permissions, funding idempotency/atomicity, monetary precision, CSV/Excel imports, zero-balance onboarding, employee/team activation tokens and upstream identity verification, versioned access/policies, independent company decisions, approval limits, revocation, immutable roster guards, enrollment changes, rule updates, and reporting. Allocation gate tests write only to disposable local fixtures; they never use production credentials or move real funds.
+
+## Employer payment orders
+
+Each funding batch has an identity-backed, globally unique payment number within its database. The application renders it as RV- plus at least six digits. Never reset or renumber these identities. A retry returns the same batch. The employer-supplied label, the RV code and the bank's transaction number remain separate. The new migration is db/migrations/20261219_payment_references.sql. The governance schema initializer applies it once if missing. Existing rows receive numbers during the migration.
+
+The payment order is an instruction to transfer the outstanding amount. Neither rendering nor downloading it creates a receipt or an employee balance. Admin, HR and Finance can retrieve it for their own approved roster. A pending transfer report suspends new orders until reconciled or rejected. Each PDF request revalidates the approval, roster, amount, bank and revision. Already downloaded copies cannot be recalled. A bank statement can suggest a batch by RV reference but an operator must still confirm the match.
+
+### Enabling a receiving account
+
+Keep REVALE_PAYMENT_ACCOUNT unset until Treasury verifies the bank certificate and account ownership. Never commit real bank instructions. Demo mode and Vercel previews cannot issue orders.
+
+1. Register the verified primary client_funds USD account in ReVale Treasury, including its bank and final four digits.
+2. In the live server environment only, configure REVALE_PAYMENT_ACCOUNT as one JSON object with string properties treasury_id (the Treasury account ID), bank (exact Treasury bank name), beneficiary (BENEFIZ S.A.), ruc (13 digits ending in 001), account_type (Corriente or Ahorros) and account_number (a string retaining leading zeros). Set the boolean verified to true only after checking all details. Redeploy the live server.
+3. Check the visible order against the certificate before the first transfer. To suspend instructions immediately, deactivate the account or remove its primary designation. Remove the configuration and redeploy before reassigning the destination. Reconcile payments in transit separately.
+
+No account data is read from a client, a spreadsheet, or an uploaded proof of payment. The PDF is streamed privately and omits employee-level details.

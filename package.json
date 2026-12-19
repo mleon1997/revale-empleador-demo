@@ -5,7 +5,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test:employer": "REVALE_MODE=demo node --test tests/employer.test.mjs tests/bulk-funding.test.mjs tests/onboarding.test.mjs tests/governance.test.mjs tests/transfer-reports.test.mjs",
+    "test:employer": "REVALE_MODE=demo node --test tests/employer.test.mjs tests/bulk-funding.test.mjs tests/onboarding.test.mjs tests/governance.test.mjs tests/transfer-reports.test.mjs tests/payment-order.test.mjs",
     "test:security": "REVALE_MODE=demo node --test tests/security.test.mjs tests/redemption.test.mjs",
     "test:settlements": "REVALE_MODE=demo node --test tests/settlements.test.mjs",
     "test:restore": "node tests/restore-drill.mjs"
@@ -15,6 +15,7 @@
     "exceljs": "^4.4.0",
     "jsqr": "1.4.0",
     "lucide-react": "^0.513.0",
+    "pdf-lib": "1.17.1",
     "react": "^18.2.0",
     "react-dom": "^18.2.0"
   },

@@ -1,3 +1,4 @@
+import { paymentOrder, sendPaymentOrder } from '../lib/revale-payment-order.js';
 import { bonusTemplate, previewBonuses, submitBonuses } from '../lib/revale-bulk-funding.js';
 import { ensureTransferReports, listBatchReports, submitReport, reportFile, sendProof } from '../lib/revale-transfer-reports.js';
 import { getSql } from '../lib/revale-db.js';
@@ -10,7 +11,7 @@ import { overview, programs, employees, funding, fundingDetail, report, requestF
   updateProgram, saveRules, upsertRule, merchantPresentation, capabilities, problem } from '../lib/revale-employer.js';
 
 function json(res,status,body){return res.status(status).setHeader('Content-Type','application/json; charset=utf-8').setHeader('Cache-Control','private, no-store').json(body);}
-export function createEmployerHandler({database=getSql,authenticate=getEmployerPrincipal,ensureSchema=async sql=>{await ensureFundingTreasurySchema(sql);await ensureOnboardingSchema(sql);await ensureEmployerGovernanceSchema(sql);}}={}) {
+export function createEmployerHandler({database=getSql,authenticate=getEmployerPrincipal,paymentEnv=process.env,ensureSchema=async sql=>{await ensureFundingTreasurySchema(sql);await ensureOnboardingSchema(sql);await ensureEmployerGovernanceSchema(sql);}}={}) {
   return async function handler(req,res) {
     try {
       assertSameOrigin(req);
@@ -42,11 +43,23 @@ export function createEmployerHandler({database=getSql,authenticate=getEmployerP
           requireCapability('reportTransfer');await ensureTransferReports(sql);
           return sendProof(res,await reportFile(sql,String(req.query.id||''),principal.employerId),req.query.id);
         }
+        if(action==='payment-order' || action==='payment-order-pdf'){
+          requireCapability('requestFunding');
+          await ensureTransferReports(sql);
+          const order=await paymentOrder(sql,principal,String(req.query?.id||''),paymentEnv);
+          if(action==='payment-order-pdf')return await sendPaymentOrder(res,order,req.query?.revision);
+          return json(res,200,{ok:true,order});
+        }
         if(action==='funding-detail'){
           const id=String(req.query?.id||''), detail=await fundingDetail(sql,principal.employerId,id);
           await ensureTransferReports(sql);
-          const reports=await listBatchReports(sql,principal.employerId,id);
-          return json(res,200,{ok:true,...detail,approval:await approvalDetail(sql,principal,id),
+          const [reports,order,approval]=await Promise.all([
+            listBatchReports(sql,principal.employerId,id),
+            can.requestFunding && ['awaiting_transfer','partial_funding'].includes(detail.batch.progress)
+              ? paymentOrder(sql,principal,id,paymentEnv) : null,
+            approvalDetail(sql,principal,id)
+          ]);
+          return json(res,200,{ok:true,...detail,approval,payment_order:order,
             pending_reported:reports.filter(r=>r.status==='pending').reduce((n,r)=>n+Math.round(100*r.amount),0)/100,
             transfer_reports:can.reportTransfer?reports:[]});
         }
