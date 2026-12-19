@@ -1,6 +1,7 @@
 import {test,after} from 'node:test';
 import assert from 'node:assert/strict';
 import ExcelJS from 'exceljs';
+import {createHash} from 'node:crypto';
 import {PDFDocument} from 'pdf-lib';
 import {readFileSync} from 'node:fs';
 import {employerFixture} from './employer-fixture.mjs';
@@ -73,7 +74,22 @@ test('Excel to individual demo credit with partial transfer, mock proof, bank co
   await step(id,'transfer','5,15');
   assert.equal((await call('demo-pdf',{id,revision:order.revision})).code,409);
   await step(id,'report');
+  assert.deepEqual((await detail(id)).certificates,[]);
   const partial=await step(id,'verify');
+  assert.equal(partial.certificates.length,1);
+  const [receipt]=partial.certificates;
+  assert.equal(receipt.kind,'receipt');assert.equal(receipt.amount,5.15);
+  assert.equal(receipt.signed,false);assert.equal(receipt.sample,true);
+  assert.equal(receipt.reference,order.reference);
+  const pdf=await call('certificate-pdf',{code:receipt.code,amount:999});
+  assert.equal(pdf.code,200);
+  assert.match((await PDFDocument.load(pdf.data)).getTitle(),/MUESTRA/);
+  for(const action of ['certificate-pdf','certificate-check']){
+    const params={code:receipt.code};
+    assert.equal((await call(action,params,{...principal,employerUserId:'other'})).code,404);
+    assert.equal((await call(action,params,{...principal,role:'finance'})).code,404);
+    assert.equal((await call(action,params,principal,{REVALE_MODE:'live'})).code,404);
+  }
   assert.equal(partial.order.due,30);
   assert.equal(partial.order.reference,order.reference);
   assert.equal((await call('demo-pdf',{id,revision:order.revision})).code,409);
@@ -82,6 +98,18 @@ test('Excel to individual demo credit with partial transfer, mock proof, bank co
   assert.equal(await employeeDemoCredits(sql,user),null);
   const done=await step(id,'credit');
   assert.equal(done.data.next,'done');
+  assert.deepEqual(done.certificates.map(c=>[c.kind,c.amount]),[['receipt',5.15],['receipt',30],['credit',35.15]]);
+  assert.equal(done.certificates[2].people,1);
+  assert.equal(new Set(done.certificates.map(c=>c.code)).size,3);
+  for(const {code} of done.certificates){
+    const original=await call('certificate-pdf',{code});
+    assert.equal(original.code,200);
+    const {certificate}= (await call('certificate-check',{code})).data;
+    assert.equal(certificate.digest,createHash('sha256').update(original.data).digest('hex'));
+    assert.equal(certificate.sample,true);assert.equal(certificate.signed,false);
+  }
+  assert.deepEqual((await call('certificate-pdf',{code:receipt.code})).data,pdf.data);
+  assert.deepEqual((await detail(id)).certificates,done.certificates);
   assert.equal(done.items[0].after,35.15);
   assert.equal((await call('demo-advance',{id,step:'credit',version:7})).code,409);
   assert.equal((await call('demo-orders')).data.items[0].next,'done');

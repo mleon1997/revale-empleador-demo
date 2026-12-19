@@ -1,3 +1,4 @@
+import {issueCertificates,certificateResponse} from '../lib/revale-certificates.js';
 import { demoAllowed, listDemoOrders, createDemoOrder, demoDetail, advanceDemoOrder } from '../lib/revale-demo-orders.js';
 import { paymentOrder, sendPaymentOrder } from '../lib/revale-payment-order.js';
 import { bonusTemplate, previewBonuses, submitBonuses } from '../lib/revale-bulk-funding.js';
@@ -26,6 +27,10 @@ export function createEmployerHandler({database=getSql,authenticate=getEmployerP
       const requireCapability=key=>{if(!can[key])throw problem(403,'Tu rol no permite realizar esta acción.');};
       if(req.method==='GET') {
         const offset=Math.min(100000,Math.max(0,Math.floor(Number(req.query?.offset)||0)));
+        if(action==='certificate-pdf'||action==='certificate-check'){
+          requireCapability('requestFunding');
+          return await certificateResponse(sql,principal,paymentEnv,simulate,String(req.query?.code||''),res,action==='certificate-pdf');
+        }
         if(action==='demo-orders')return json(res,200,{ok:true,...await listDemoOrders(sql,principal,paymentEnv,offset)});
         if(['demo-detail','demo-order','demo-pdf'].includes(action)){
           const detail=await demoDetail(sql,principal,paymentEnv,String(req.query.id||''));
@@ -63,13 +68,14 @@ export function createEmployerHandler({database=getSql,authenticate=getEmployerP
         if(action==='funding-detail'){
           const id=String(req.query?.id||''), detail=await fundingDetail(sql,principal.employerId,id);
           await ensureTransferReports(sql);
-          const [reports,order,approval]=await Promise.all([
+          const [reports,order,approval,certificates]=await Promise.all([
             listBatchReports(sql,principal.employerId,id),
             can.requestFunding && ['awaiting_transfer','partial_funding'].includes(detail.batch.progress)
               ? paymentOrder(sql,principal,id,paymentEnv) : null,
-            approvalDetail(sql,principal,id)
+            approvalDetail(sql,principal,id),
+            can.requestFunding&&detail.receipts.length?issueCertificates(sql,principal.employerId,id,paymentEnv):[]
           ]);
-          return json(res,200,{ok:true,...detail,approval,payment_order:order,
+          return json(res,200,{ok:true,...detail,approval,payment_order:order,certificates,
             pending_reported:reports.filter(r=>r.status==='pending').reduce((n,r)=>n+Math.round(100*r.amount),0)/100,
             transfer_reports:can.reportTransfer?reports:[]});
         }

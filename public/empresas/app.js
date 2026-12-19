@@ -88,7 +88,7 @@
       <div class="login-trust">${icon('shield')} Un acceso personal para cada administrador</div><button class="login-help" data-action="help">¿Necesitas una mano? ${icon('arrow')}</button><p class="login-signoff">El bienestar de tu equipo.<br><b>La tranquilidad de tenerlo claro.</b></p></div></main></div>`;
     $('login-form').addEventListener('submit',async e=>{e.preventDefault();const button=$('login-submit');if(button.disabled)return;button.disabled=true;button.setAttribute('aria-busy','true');button.textContent='Ingresando…';$('login-error').classList.add('hidden');try{await request('/api/employer-auth?action=login',{method:'POST',body:JSON.stringify({email:$('email').value,password:$('password').value})});await loadAll();}catch(error){if($('login-error')){$('login-error').textContent=error.message;$('login-error').classList.remove('hidden');}if(button.isConnected){button.disabled=false;button.removeAttribute('aria-busy');button.innerHTML='Entrar a ReVale Empresas '+icon('arrow');}}});
   }
-  async function loadAll(){const version=sessionVersion;const data=await api('dashboard');if(version!==sessionVersion)return;state.data=data;state.team=null;state.inbox=null;render();if(state.view==='reports')await loadReport();if(['team','approvals'].includes(state.view))await loadGovernance();}
+  async function loadAll(){const version=sessionVersion;const data=await api('dashboard');if(version!==sessionVersion)return;state.data=data;state.team=null;state.inbox=null;render();if(location.hash.startsWith('#certificado/'))return openCertificate();if(state.view==='reports')await loadReport();if(['team','approvals'].includes(state.view))await loadGovernance();}
   function render(){if(!state.data)return;const d=state.data,p=d.principal,name=p.displayName||p.email,role=roleNames[p.role]||'Consulta';
     $('app').innerHTML=`<div class="shell"><aside class="sidebar">${brand()}<div class="company-card"><span>${icon('building')}</span><div><b>${esc(d.employer.name)}</b><small>${d.demo?'Cuenta de demostración':'ReVale Empresas'}</small></div></div><nav class="side-nav" aria-label="Navegación principal">${navs.map(([v,i,n])=>`<button class="nav-link ${state.view===v?'active':''}" data-nav="${v}" ${state.view===v?'aria-current="page"':''}>${icon(i)}${n}</button>`).join('')}</nav><div class="sidebar-bottom"><div class="side-caption">${icon('gift')}Un beneficio para tu equipo.<br>Una buena decisión cada día.</div><button class="user-card" data-action="account"><span class="avatar green">${esc(initials(name.split(' ')[0],name.split(' ')[1]))}</span><span><b>${esc(name)}</b><small>${esc(role)}</small></span>${icon('chevron')}</button></div></aside>
       <div class="workspace"><header class="topbar"><div class="breadcrumbs">ReVale Empresas <span>/</span><b>${esc(navs.find(n=>n[0]===state.view)?.[2])}</b></div><div class="mobile-brand">${brand()}</div><div class="top-tools"><span class="today">${esc(day(new Date().toISOString()))}</span>${d.demo?'<span class="badge demo">Cuenta demo</span>':''}<button class="round" data-action="refresh" aria-label="Actualizar datos">${icon('refresh')}</button><button class="round" data-action="help" aria-label="Ayuda">${icon('help')}</button><button class="round avatar green" data-action="account" aria-label="Mi cuenta">${esc(initials(name.split(' ')[0],name.split(' ')[1]))}</button></div></header><main id="main">${view()}</main><div class="sync-note">Actualizado ${esc(dateTime(d.updatedAt))} · Hora de Ecuador</div></div><nav class="footer-nav" aria-label="Navegación móvil">${navs.filter(n=>['home','employees','funding','approvals'].includes(n[0])).map(([v,i,n])=>`<button class="${state.view===v?'active':''}" data-nav="${v}" ${state.view===v?'aria-current="page"':''}>${icon(i)}${n}</button>`).join('')}<button data-action="more-nav" class="${['team','programs','reports'].includes(state.view)?'active':''}">${icon('plus')}Más</button></nav></div>`;bindView();}
@@ -427,10 +427,100 @@
       ${more?'<button type="button" class="text-btn" data-more-sim="1">Ver más pruebas</button>':''}
       </section>`;
   }
+  const certificateTitle=kind=>kind==='receipt'?'Recepción de anticipo':'Acreditación de beneficios';
+  function certificateButton(c){
+    const title=certificateTitle(c.kind);
+    return `<button class="btn light" type="button" data-certificate="${esc(c.code)}" data-kind="${esc(c.kind)}" aria-label="Descargar PDF de ${esc(title)} · ${esc(c.operation||c.reference)}">${icon('download')}PDF</button>`;
+  }
+  function certificatesPanel(list=[],received=false,credited=false,cancelled=false){
+    if(!state.data.capabilities.requestFunding)return '';
+    const pending=credited&&!list.some(c=>c.kind==='credit')||received&&!list.some(c=>c.kind==='receipt');
+    if(cancelled&&!list.length)return '';
+    return `<section class="rv-certs" aria-label="Certificados del pedido">
+      <div class="rv-certs-head">${icon('receipt')}<h3>Certificados del pedido</h3>
+      ${list.some(c=>c.sample)?'<span class="badge demo">Muestra</span>':''}</div>
+      ${list.map(c=>`<div class="rv-cert-row"><div><b>${certificateTitle(c.kind)}</b>
+        <small>${esc(dateTime(c.at))} · ${money(c.amount)} USD</small>
+        <small>${c.operation?'Operación '+esc(c.operation):esc(c.people)+(c.people===1?' persona':' personas')}</small>
+        </div>${certificateButton(c)}</div>`).join('')}
+      ${pending?'<p>Un certificado sigue pendiente. Vuelve a abrir la recarga para actualizarlo.</p>':
+        !list.length?'<p>El PDF del anticipo aparecerá al verificar el ingreso. El de acreditación estará disponible después de abonar los bonos.</p>':
+        !credited&&!cancelled?'<p>El certificado de acreditación aparecerá al abonar los bonos.</p>':''}
+      <div class="rv-cert-result" role="status"></div></section>`;
+  }
+
+  async function downloadCertificate(button){
+    const active=()=>button.isConnected&&$('sheet').open;
+    const status=$('sheet').querySelector('.rv-cert-result');
+    button.disabled=true;
+    try{
+      const code=button.dataset.certificate;
+      const response=await fetch('/api/employer?'+new URLSearchParams({action:'certificate-pdf',code}),
+        {credentials:'same-origin',cache:'no-store'});
+      if(!response.ok||response.headers.get('Content-Type')?.split(';')[0]!=='application/pdf'){
+        const error=(await response.json().catch(()=>({}))).error;
+        throw Object.assign(new Error(error||'No pudimos descargar el certificado.'),{status:response.status});
+      }
+      const blob=await response.blob();
+      if(!active())return;
+      const a=document.createElement('a');
+      a.download=response.headers.get('Content-Disposition')?.match(/filename="([A-Za-z0-9-]+\.pdf)"/)?.[1]||'ReVale-Certificado.pdf';
+      a.href=URL.createObjectURL(blob);a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+      status.textContent='PDF descargado · '+certificateTitle(button.dataset.kind);
+    }catch(e){
+      if(!active())return;
+      if(e.status===401)return handleError(e);
+      status.textContent=e.message||'Intenta descargar el archivo nuevamente.';
+    }finally{button.disabled=false;}
+  }
+
+  // The QR fragment contains only an opaque ID. Never send a user's PDF to the server.
+  async function openCertificate(){
+    const code=location.hash.match(/^#certificado\/([0-9a-f-]{36})$/)?.[1];
+    if(!state.data||!code)return;
+    history.replaceState(null,'','#funding');state.view='funding';render();
+    show('Verificar certificado','<p>Consultando el original de ReVale…</p>');
+    const marker=$('sheet-title');
+    try{
+      const {certificate:c}=await api('certificate-check',{code});
+      if(!marker.isConnected||!$('sheet').open)return;
+      show('Verificar certificado',`<p class="sheet-sub">${esc(c.employer)} · ${esc(c.reference)}</p>
+        ${c.sample?notice('Muestra de la demo. Sin valor contable.',true):''}
+        <section class="rv-certs">
+          <div class="rv-cert-row"><div><b>${certificateTitle(c.kind)}</b><small>Original de ReVale · ${esc(day(c.at))}</small></div>${certificateButton(c)}</div>
+          ${field('Importe',money(c.amount)+' USD')}
+          ${c.operation?field('Operación',c.operation):field('Personas',c.people)}
+          ${field('Firma electrónica',c.signed?'Incluida en el PDF':'Sin firma')}
+          <small class="rv-code">${esc(code)}</small><div class="rv-cert-result" role="status"></div>
+        </section>
+        <label class="rv-verify">Comparar mi PDF con el original<input type="file" id="verify-pdf" accept=".pdf,application/pdf"></label>
+        <p class="rv-verify-note" id="verify-note" role="status">Elige el archivo recibido. La comparación se realiza en tu dispositivo.</p>
+        <div class="form-actions"><button type="button" class="btn" data-action="close">Cerrar</button></div>`);
+      const file=$('verify-pdf'),note=$('verify-note');
+      file.onchange=async()=>{
+        const pdf=file.files[0];
+        note.textContent='';note.className='rv-verify-note';
+        if(!pdf)return;
+        if(pdf.size>4*1024*1024){note.textContent='El archivo excede el tamaño de los originales. Descarga el PDF de ReVale.';return;}
+        try{
+          const bytes=await crypto.subtle.digest('SHA-256',await pdf.arrayBuffer());
+          if(file.files[0]!==pdf)return;
+          const ok=Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,'0')).join('')===c.digest;
+          note.classList.add(ok?'match':'mismatch');
+          note.textContent=ok?'El archivo coincide con el original de ReVale.':'El archivo no coincide. Usa el original de esta pantalla.';
+        }catch{note.textContent='No pudimos comparar el archivo en este dispositivo.';}
+      };
+    }catch(e){
+      if(!marker.isConnected||!$('sheet').open)return;
+      if(e.status===401){history.replaceState(null,'','#certificado/'+code);return handleError(e);}
+      show('Certificado no disponible',notice('Revisa el código y confirma que ingresaste con una cuenta autorizada de la empresa.',true));
+    }
+  }
+
   async function showSimulation(id){
     show('Recarga de prueba','<div class="empty"><span class="spinner"></span><p>Consultando la simulación…</p></div>');
     const loading=$('sheet-title');
-    const {data:d,order,events,items}=await api('demo-detail',{id});
+    const {data:d,order,events,items,certificates}=await api('demo-detail',{id});
     if(!loading.isConnected||!$('sheet').open)return;
     const step=d.next,done=step==='done',previous=events.at(-1);
     const [title,hint,action]={
@@ -460,6 +550,7 @@
         ${done?'':`<form id="demo-advance">${payable?`<label class="form-field">Monto a simular (USD)<input class="input" name="amount" type="number" inputmode="decimal" step="0.01" min="0.01" max="${d.due.toFixed(2)}" value="${d.due.toFixed(2)}" required></label>`:''}
         ${formErrorSlot}<button type="submit" class="btn green" data-step="${step}">${action} ${icon('arrow')}</button></form>`}
       </section>
+      ${certificatesPanel(certificates,d.received>0,done)}
       ${roster}
       <details class="help-details"><summary>Historial de la prueba</summary>
         ${field('Solicitud preparada',dateTime(d.created_at))}
@@ -595,6 +686,7 @@
     const next=cancelled?['Esta solicitud no continuará',b.unallocated_cash>0?'Hay fondos recibidos sin asignar. Coordina con ReVale su devolución; las decisiones y movimientos permanecen en el historial.':'El detalle y las decisiones se conservan. Puedes repetir la recarga y revisar los cambios antes de enviarla otra vez.']:pending?['Siguiente paso: aprobación de tu empresa',a?.blocked?'Revisa el equipo aprobador. Hace falta otra persona habilitada para completar las decisiones requeridas.':'Administración o Finanzas debe completar '+a.remaining_approvals+' '+(a.remaining_approvals===1?'aprobación':'aprobaciones')+' antes de continuar con ReVale.']:b.progress==='awaiting_preparation'?['Siguiente paso: preparar el detalle','ReVale debe completar el detalle de colaboradores de esta solicitud antes de acreditar.']:allocated?['Tu equipo ya recibió el beneficio','Puedes consultar los montos acreditados por persona y preparar tu próxima recarga.']:(d.pending_reported>0||d.payment_order?.status==='verifying')&&b.funding_gap>0?['Transferencia en revisión','Espera la confirmación bancaria de ReVale antes de realizar otra transferencia.']:b.funding_gap>0?(d.payment_order?null:['Solicitud aprobada','El equipo autorizado puede consultar el estado de la orden de pago.']):['Siguiente paso: aprobación de ReVale','Los fondos están identificados. ReVale debe completar sus controles financieros y la acreditación.'];
     show(b.external_reference||'Detalle de la recarga',`<p class="sheet-sub"><b>${esc(b.payment_reference)}</b> · ${esc(b.program_name)} · ${esc(day(b.created_at))}</p>${badge(b.progress||b.status)}${b.excel_import?`<p class="bonus-guide">Carga masiva desde Excel · Filas omitidas por monto cero: ${Number(b.excel_import.omitted)}</p>`:''}<div class="detail-total"><span>Solicitado para ${Number(b.employee_count)} ${Number(b.employee_count)===1?'colaborador':'colaboradores'}</span><strong class="money">${money(b.amount)}</strong></div>${next?`<div class="next-step"><span>${icon(allocated?'check':cancelled?'info':'arrow')}</span><div><h3>${esc(next[0])}</h3><p>${esc(next[1])}</p></div></div>`:''}${paymentPanel(d)}
       <details class="help-details" ${pending?'open':''}><summary>Colaboradores de esta solicitud (${d.items.length})</summary><div class="approval-roster">${d.items.map(i=>`<div class="detail-row"><span>${esc(i.first_name+' '+i.last_name)}<small>${i.status==='allocated'?'Acreditado':cancelled?'Solicitud cerrada':'Por acreditar'}</small></span><b>${money(i.amount)}</b></div>`).join('')}</div></details>
+      ${certificatesPanel(d.certificates,d.receipts.length>0,allocated,cancelled)}
       ${transferPanel(d)}
       ${approvalBlock(a)}
       ${cancelled?'':`<div class="timeline"><div class="timeline-item done"><span>${icon('check')}</span><div><b>Solicitud registrada</b><p>${esc(dateTime(b.created_at))} · Tu empresa</p></div></div>${a?`<div class="timeline-item ${a.status==='approved'?'done':''}"><span>${a.status==='approved'?icon('check'):'2'}</span><div><b>${a.status==='approved'?'Aprobada por tu empresa':'Aprobación interna pendiente'}</b><p>${a.approved_count} de ${a.required_approvals} decisiones · Tu empresa</p></div></div>`:''}<div class="timeline-item ${fullyReceived?'done':''}"><span>${fullyReceived?icon('check'):a?'3':'2'}</span><div><b>${fullyReceived?'Fondos completos':Number(b.received_amount)>0?'Fondos recibidos parcialmente':'Transferencia por verificar'}</b><p>${money(b.cash_net)} netos identificados · Validación bancaria de ReVale</p></div></div><div class="timeline-item ${allocated?'done':''}"><span>${allocated?icon('check'):a?'4':'3'}</span><div><b>${allocated?'Beneficio acreditado':'Aprobación y acreditación'}</b><p>${money(b.allocated_amount)} asignados de ${money(b.item_total)} · ReVale</p></div></div></div>`}
@@ -617,6 +709,7 @@
   ].map(([title,copy])=>`<details class="help-details"><summary>${title}</summary><p>${copy}</p></details>`).join('')}`);}
   async function logout(){await request('/api/employer-auth?action=logout',{method:'POST',body:'{}'});sessionVersion++;state.data=null;state.report=null;state.request=null;state.search='';state.employeeFilter='all';state.employeeProgram='';state.employeeAccess='all';state.onboarding=null;state.fundingFilter='all';state.reportFilter={};state.view='home';state.team=null;state.inbox=null;state.approvalFilter='pending';close();history.replaceState(null,'',location.pathname);renderLogin();}
   document.addEventListener('click',async event=>{const b=event.target.closest('button');if(!b||b.disabled)return;try{
+    if(b.dataset.certificate)return await downloadCertificate(b);
     if(b.dataset.invite){b.disabled=true;try{return await inviteEmployee(b.dataset.invite);}finally{b.disabled=false;}}
     if(b.dataset.repeatFunding){b.disabled=true;try{return await repeatFunding(b.dataset.repeatFunding);}finally{b.disabled=false;}}
     if(b.dataset.member)return editMember(b.dataset.member);
@@ -674,6 +767,6 @@
     if(a==='logout-confirm')return show('¿Cerrar tu sesión?',`<p class="sheet-sub">Podrás volver a entrar con tu correo y contraseña.</p><div class="form-actions"><button class="btn light" data-action="close">Seguir aquí</button><button class="btn" data-action="logout">Sí, cerrar sesión</button></div>`);
     if(a==='logout')return await logout();
   }catch(error){handleError(error);}});
-  window.addEventListener('hashchange',()=>{const v=location.hash.slice(1);if(state.data&&navs.some(n=>n[0]===v))go(v);});
+  window.addEventListener('hashchange',()=>{if(location.hash.startsWith('#certificado/'))return openCertificate().catch(handleError);const v=location.hash.slice(1);if(state.data&&navs.some(n=>n[0]===v))go(v);});
   (async()=>{try{await loadAll();}catch(error){renderLogin(error.status===401?'':error.message);}})();
 })();
